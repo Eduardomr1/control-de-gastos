@@ -167,6 +167,20 @@ Motor determinista para evaluación fiscal mensual e impacto neto después de im
 
 → [`src/features/reportes/fiscalSummaryEngine.ts`](./src/features/reportes/fiscalSummaryEngine.ts) · [`src/features/reportes/fiscalSummaryEngine.test.ts`](./src/features/reportes/fiscalSummaryEngine.test.ts)
 
+### 9. Motor de Volatilidad de Ingresos, Media Móvil Ponderada y Colchón Freelance
+
+Motor determinista de analítica de ingresos personales para distinguir estabilidad salarial frente a flujos irregulares o freelance, operando al 100% en centavos enteros (`assertCents`, `MoneyError`), puntos básicos (`bps`, `10_000 bps = 100.00%`) y aritmética entera `BigInt` — incluyendo raíz cuadrada entera exacta por método de Newton sin punto flotante ni `Math.round` (BUG-001) — con agrupación estricta por mes local (`monthKeyOf`, BUG-002):
+
+- **Media Móvil Ponderada (`calcularMediaMovilPonderadaCents`):**
+  - Serie cronológica contigua (rellenando meses intermedios sin movimiento en `$0` para no ocultar baches de flujo) con esquemas de ponderación `lineal`, `exponencial` y `uniforme`.
+- **Coeficiente de Variación y Estabilidad (`calcularCoeficienteVariacionBps`):**
+  - Cálculo exacto en `BigInt` de desviación estándar poblacional, coeficiente de variación (`cvBps`) e índice de estabilidad (`coeficienteEstabilidadBps` en `0..10_000 bps`), clasificando el perfil en `estable`, `moderado`, `volatil` o `muy_volatil`.
+- **Desglose Recurrente vs Variable y Colchón Recomendado (`analizarVolatilidadIngresos`):**
+  - Separación configurable de fuentes fijas (`Sueldo`, `Nómina`, etc.) frente a variables (`Freelance`, `Venta`, overrides puntuales), tendencia interperiodo y participación por fuente en `bps`.
+  - Dimensionamiento de reserva de seguridad en meses y centavos según volatilidad, proporción variable y dependientes económicos, junto con presupuesto mensual conservador (`baseline - 1σ`) y aporte suavizador sugerido.
+
+→ [`src/features/ingresos/incomeVolatilityEngine.ts`](./src/features/ingresos/incomeVolatilityEngine.ts) · [`src/features/ingresos/incomeVolatilityEngine.test.ts`](./src/features/ingresos/incomeVolatilityEngine.test.ts)
+
 ---
 
 ## Cómo funciona la sincronización
