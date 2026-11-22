@@ -153,6 +153,20 @@ Motor determinista de matemática crediticia para cuentas de crédito y préstam
 
 → [`src/features/cuentas/debtPayoffEngine.ts`](./src/features/cuentas/debtPayoffEngine.ts) · [`src/features/cuentas/debtPayoffEngine.test.ts`](./src/features/cuentas/debtPayoffEngine.test.ts)
 
+### 8. Motor de Resumen Fiscal, Desglose de IVA y Topes de Deducibilidad
+
+Motor determinista para evaluación fiscal mensual e impacto neto después de impuestos, implementado al 100% con aritmética entera en centavos y puntos básicos (`bps`, `10_000 bps = 100.00%`) mediante `BigInt`, sin punto flotante ni `Math.round`:
+
+- **Desglose Exacto de IVA en Centavos (`desglosarImpuestosEnCentavos`):**
+  - Extracción de base gravable (`subtotalCents`) e impuesto (`ivaCents`) a partir del total bruto usando `bps` (`TASA_IVA_GENERAL_BPS = 1_600`, `TASA_IVA_FRONTERA_BPS = 800`, `TASA_IVA_EXENTO_BPS = 0`).
+  - Redondeo *half-up* sobre `BigInt`: $\text{subtotal} = \text{halfUp}\left(\frac{\text{bruto} \cdot 10{,}000}{10{,}000 + \text{tasa}_{\text{bps}}}\right)$ e $\text{iva} = \text{bruto} - \text{subtotal}$, garantizando la conservación exacta `subtotalCents + ivaCents === totalBrutoCents`.
+- **Evaluación Fiscal del Periodo y Topes de Deducibilidad (`evaluarResumenFiscalPeriodo`):**
+  - Agregación por categoría con filtrado opcional por mes local (`monthKeyOf`, BUG-002) y descarte de borrados lógicos (`deletedAt`).
+  - Reglas configurables por categoría: deducibilidad booleana (`deducible`), porcentajes parciales (`porcentajeDeducible`), topes mensuales en centavos (`topeMensualDeducibleCents`) y tasas de IVA por categoría o gasto individual.
+  - Cálculo de `totalDeducibleCents`, `totalNoDeducibleCents`, excedentes/remanentes de topes, `ivaAcreditableCents` proporcional a la fracción efectivamente deducible, escudo fiscal estimado de ISR (`tasaIsrBps`), beneficio fiscal total y costo neto post-fiscal.
+
+→ [`src/features/reportes/fiscalSummaryEngine.ts`](./src/features/reportes/fiscalSummaryEngine.ts) · [`src/features/reportes/fiscalSummaryEngine.test.ts`](./src/features/reportes/fiscalSummaryEngine.test.ts)
+
 ---
 
 ## Cómo funciona la sincronización
