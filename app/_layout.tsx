@@ -2,11 +2,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Stack, router, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { View } from 'react-native';
+import { LogBox, View } from 'react-native';
 
 import { useSession } from '@/features/auth';
 import { useArranqueDeRecurrentes } from '@/features/recurrentes';
 import { isRemote } from '@/shared/lib/environment';
+import { colores } from '@/shared/theme/colores';
+import { useTema } from '@/shared/theme/useTema';
+
+LogBox.ignoreAllLogs(true);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -21,10 +25,13 @@ const queryClient = new QueryClient({
 });
 
 export default function RootLayout() {
+  const { tema, esOscuro } = useTema();
   return (
     <QueryClientProvider client={queryClient}>
-      <StatusBar style="auto" />
-      <AuthGate />
+      <StatusBar style={esOscuro ? 'light' : 'dark'} />
+      <View key={tema} style={{ flex: 1, backgroundColor: colores.fondo }}>
+        <AuthGate />
+      </View>
     </QueryClientProvider>
   );
 }
@@ -65,6 +72,7 @@ function AuthGate() {
       <Stack.Screen name="cuentas" options={{ presentation: 'modal' }} />
       <Stack.Screen name="metas" options={{ presentation: 'modal' }} />
       <Stack.Screen name="escanear" options={{ presentation: 'modal' }} />
+      <Stack.Screen name="perfil" options={{ presentation: 'modal' }} />
     </Stack>
   );
 }

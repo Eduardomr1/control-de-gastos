@@ -1,4 +1,10 @@
-import { createExpense, draftOccurredAt, deleteExpense, fetchExpenses } from './expenses.local';
+import {
+  createExpense,
+  draftOccurredAt,
+  deleteExpense,
+  fetchExpenses,
+  updateExpense,
+} from './expenses.local';
 import { monthKeyOf } from '@/shared/lib/date';
 import type { NewExpenseInput } from '@/types/expense';
 
@@ -37,6 +43,27 @@ describe('createExpense', () => {
     const created = await createExpense(input({ amountCents: 12345 }));
     const all = await fetchExpenses();
     expect(all.map((e) => e.id)).toContain(created.id);
+  });
+});
+
+describe('updateExpense', () => {
+  it('actualiza monto, categoria y nota conservando el mismo id', async () => {
+    const created = await createExpense(input({ amountCents: 5000, note: 'Original' }));
+    const updated = await updateExpense(
+      created.id,
+      input({ amountCents: 8900, categoryId: 'hogar', note: 'Editado' }),
+    );
+
+    expect(updated.id).toBe(created.id);
+    expect(updated.amountCents).toBe(8900);
+    expect(updated.categoryId).toBe('hogar');
+    expect(updated.note).toBe('Editado');
+    expect(updated.syncState).toBe('synced');
+
+    const all = await fetchExpenses();
+    const found = all.find((e) => e.id === created.id);
+    expect(found?.amountCents).toBe(8900);
+    expect(found?.note).toBe('Editado');
   });
 });
 

@@ -10,9 +10,9 @@ import { GTexto, GAnimatedPressable } from '@/shared/ui';
 
 /**
  * Encabezado principal del dashboard de gastos:
- * Hero Card fintech con física elástica de entrada vía Reanimated,
- * balance en tiempo real, desglose visual de ingresos/gastos y
- * barra de acciones rápidas con microinteracciones táctiles.
+ * Tarjeta uniforme (clara en Modo Claro, oscura en Modo Oscuro) con balance
+ * en tiempo real, desglose visual de ingresos/gastos, acceso directo a Perfil
+ * y barra de acciones rápidas con microinteracciones táctiles.
  */
 export const TotalDelMes = memo(function TotalDelMes({
   currentMonth,
@@ -38,7 +38,7 @@ export const TotalDelMes = memo(function TotalDelMes({
         paddingBottom: 16,
       }}
     >
-      {/* Hero Card Fintech */}
+      {/* Tarjeta Principal de Balance (uniforme con el tema activo) */}
       <View
         style={{
           marginHorizontal: 16,
@@ -53,15 +53,15 @@ export const TotalDelMes = memo(function TotalDelMes({
           gap: 16,
         }}
       >
-        {/* Fila superior: Mes y botón Salir */}
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        {/* Fila superior: Mes y botones Perfil / Salir */}
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
             <View
               style={{
                 width: 8,
                 minHeight: 8,
                 borderRadius: 4,
-                backgroundColor: esPositivo ? '#10B981' : '#F43F5E',
+                backgroundColor: esPositivo ? colores.positivo : colores.error,
               }}
             />
             <GTexto
@@ -73,26 +73,51 @@ export const TotalDelMes = memo(function TotalDelMes({
             </GTexto>
           </View>
 
-          {onSalir ? (
-            <GAnimatedPressable
-              testID="btn-salir"
-              accessibilityRole="button"
-              accessibilityLabel="Cerrar sesión"
-              onPress={onSalir}
-              style={{
-                minHeight: 36,
-                paddingHorizontal: 12,
-                borderRadius: 999,
-                backgroundColor: 'rgba(255, 255, 255, 0.08)',
-                justifyContent: 'center',
-                alignItems: 'center',
-              }}
-            >
-              <GTexto variante="caption" color={colores.tarjetaHeroTexto} style={{ fontWeight: '600' }}>
-                Salir
-              </GTexto>
-            </GAnimatedPressable>
-          ) : null}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Link href="/perfil" asChild>
+              <GAnimatedPressable
+                testID="btn-perfil-header"
+                accessibilityRole="button"
+                accessibilityLabel="Abrir perfil y apariencia"
+                scaleTarget={0.93}
+                style={{
+                  minHeight: 36,
+                  paddingHorizontal: 14,
+                  borderRadius: 999,
+                  backgroundColor: colores.acentoSuave,
+                  borderWidth: 1,
+                  borderColor: `${colores.acento}33`,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                }}
+              >
+                <GTexto variante="caption" color={colores.acento} style={{ fontWeight: '700' }}>
+                  Perfil
+                </GTexto>
+              </GAnimatedPressable>
+            </Link>
+
+            {onSalir ? (
+              <GAnimatedPressable
+                testID="btn-salir"
+                accessibilityRole="button"
+                accessibilityLabel="Cerrar sesión"
+                onPress={onSalir}
+                style={{
+                  minHeight: 36,
+                  paddingHorizontal: 12,
+                  borderRadius: 999,
+                  backgroundColor: colores.fondoPildora,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                }}
+              >
+                <GTexto variante="caption" color={colores.tarjetaHeroTexto} style={{ fontWeight: '600' }}>
+                  Salir
+                </GTexto>
+              </GAnimatedPressable>
+            ) : null}
+          </View>
         </View>
 
         {/* Monto del Balance Principal */}
@@ -106,7 +131,7 @@ export const TotalDelMes = memo(function TotalDelMes({
         >
           <GTexto
             variante="total"
-            color={esPositivo ? '#10B981' : '#F43F5E'}
+            color={esPositivo ? colores.positivo : colores.error}
             testID="balance-mes"
             style={{ fontWeight: '800', letterSpacing: -0.5 }}
           >
@@ -133,13 +158,13 @@ export const TotalDelMes = memo(function TotalDelMes({
           <View
             style={{
               flex: 1,
-              backgroundColor: 'rgba(255, 255, 255, 0.06)',
+              backgroundColor: colores.tarjetaHeroCaja,
               borderRadius: 16,
               paddingVertical: 10,
               paddingHorizontal: 12,
               gap: 2,
               borderWidth: 1,
-              borderColor: 'rgba(255, 255, 255, 0.06)',
+              borderColor: colores.tarjetaHeroCajaBorde,
             }}
           >
             <GTexto variante="caption" color={colores.tarjetaHeroSubtexto} style={{ fontSize: 11 }}>
@@ -147,7 +172,7 @@ export const TotalDelMes = memo(function TotalDelMes({
             </GTexto>
             <GTexto
               variante="label"
-              color="#F87171"
+              color={colores.error}
               testID="total-mes"
               style={{ fontWeight: '700' }}
             >
@@ -159,13 +184,13 @@ export const TotalDelMes = memo(function TotalDelMes({
           <View
             style={{
               flex: 1,
-              backgroundColor: 'rgba(255, 255, 255, 0.06)',
+              backgroundColor: colores.tarjetaHeroCaja,
               borderRadius: 16,
               paddingVertical: 10,
               paddingHorizontal: 12,
               gap: 2,
               borderWidth: 1,
-              borderColor: 'rgba(255, 255, 255, 0.06)',
+              borderColor: colores.tarjetaHeroCajaBorde,
             }}
           >
             <GTexto variante="caption" color={colores.tarjetaHeroSubtexto} style={{ fontSize: 11 }}>
@@ -173,7 +198,7 @@ export const TotalDelMes = memo(function TotalDelMes({
             </GTexto>
             <GTexto
               variante="label"
-              color="#34D399"
+              color={colores.positivo}
               testID="total-ingresos-mes"
               style={{ fontWeight: '700' }}
             >
@@ -243,6 +268,15 @@ export const TotalDelMes = memo(function TotalDelMes({
           testID="btn-escanear-recibo"
           etiqueta="Escanear"
           accessibilityLabel="Escanear recibo con OCR"
+          color={colores.acento}
+          fondo={colores.acentoSuave}
+        />
+
+        <PastillaAnimada
+          href="/perfil"
+          testID="btn-perfil"
+          etiqueta="Perfil"
+          accessibilityLabel="Abrir perfil y tema"
           color={colores.acento}
           fondo={colores.acentoSuave}
         />

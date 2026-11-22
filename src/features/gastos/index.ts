@@ -6,7 +6,7 @@
 export { ListaScreen, extractGastoKey } from './screens/ListaScreen';
 export { AgregarScreen } from './screens/AgregarScreen';
 export { useGastos } from './hooks/useGastos';
-export { useCrearGasto } from './hooks/useCrearGasto';
+export { useCrearGasto, useEditarGasto } from './hooks/useCrearGasto';
 export { limpiarAlCerrarSesion } from './limpiarAlCerrarSesion';
 export { validarEntradaGasto } from './validacion';
 export type { ValidacionGastoInput, GastoPayloadValidado } from './validacion';
@@ -33,5 +33,9 @@ export type {
   FeedbackVisualSwipe,
   DecisionReleaseSwipe,
 } from './swipe';
-export { createExpense as crearGasto, fetchExpenses as obtenerGastos } from './api';
+export {
+  createExpense as crearGasto,
+  updateExpense as actualizarGasto,
+  fetchExpenses as obtenerGastos,
+} from './api';
 

@@ -2,15 +2,29 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { Alert } from 'react-native';
 
-import type { Expense } from '@/types/expense';
+import type { Expense, NewExpenseInput } from '@/types/expense';
 
-import { createExpense, fetchExpenses } from '../api';
+import { createExpense, fetchExpenses, updateExpense } from '../api';
 
 export function useCrearGasto(nombreDeCategoria: (id: string) => string) {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: createExpense,
+    onSuccess: async (gasto) => {
+      await queryClient.invalidateQueries({ queryKey: ['expenses'] });
+      router.back();
+      await avisarSiCruzaPresupuesto(gasto, nombreDeCategoria(gasto.categoryId));
+    },
+  });
+}
+
+export function useEditarGasto(nombreDeCategoria: (id: string) => string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: NewExpenseInput }) =>
+      updateExpense(id, input),
     onSuccess: async (gasto) => {
       await queryClient.invalidateQueries({ queryKey: ['expenses'] });
       router.back();

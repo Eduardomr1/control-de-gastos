@@ -1,37 +1,62 @@
 /**
- * Paleta de la app. Colores explícitos, nunca tema automático: sin esto el
- * tema oscuro del sistema dejaba texto negro sobre fondo negro (BUG-010).
+ * Paleta de la app con soporte de Modo Claro uniforme y Modo Oscuro completo.
  *
- * Solo se nombran aquí los tonos que ya se repetían en más de una pantalla.
- * Un color usado una sola vez (el gris del skeleton, el ámbar del badge
- * pendiente) se queda como literal en su componente: nombrarlo no evita
- * duplicación que no existe.
+ * `colores` mantiene la referencia del objeto activo y se actualiza en sitio
+ * al cambiar de tema con `setTemaActual`, de modo que todos los componentes
+ * que leen `colores.*` durante su renderizado reflejan el tema elegido.
  */
 
-export const colores = {
+export type ModoTema = 'claro' | 'oscuro';
+
+export interface SombraTarjeta {
+  readonly shadowColor: string;
+  readonly shadowOffset: { readonly width: number; readonly height: number };
+  readonly shadowOpacity: number;
+  readonly shadowRadius: number;
+  readonly elevation: number;
+}
+
+export interface PaletaColores {
+  fondo: string;
+  superficie: string;
+  texto: string;
+  textoSecundario: string;
+  acento: string;
+  acentoDeshabilitado: string;
+  sobreAcento: string;
+  error: string;
+  positivo: string;
+  borde: string;
+  tarjetaHero: string;
+  tarjetaHeroBorde: string;
+  tarjetaHeroTexto: string;
+  tarjetaHeroSubtexto: string;
+  tarjetaHeroCaja: string;
+  tarjetaHeroCajaBorde: string;
+  fondoPildora: string;
+  acentoSuave: string;
+  positivoSuave: string;
+  errorSuave: string;
+  sombraTarjeta: SombraTarjeta;
+}
+
+export const paletaClara: PaletaColores = {
   fondo: '#FBFBFD',
-  /** Tarjetas y campos: se levanta medio tono sobre el fondo. */
   superficie: '#FFFFFF',
   texto: '#1D1D1F',
   textoSecundario: '#86868B',
   acento: '#5D3FD3',
   acentoDeshabilitado: '#B9A9EC',
-  /** Texto e iconos encima del acento. */
   sobreAcento: '#FFFFFF',
   error: '#DC2626',
-  /**
-   * Dinero que entra: monto en la captura de ingreso y balance en verde.
-   * Verde oscuro y no el verde de marca: sobre `superficie` da 5.1:1, que pasa
-   * AA para texto normal. Un verde más vivo se ve mejor y no se lee.
-   */
   positivo: '#15803D',
   borde: '#E5E5EA',
-
-  /** Tokens para rediseño Fintech Premium */
-  tarjetaHero: '#0F172A',
-  tarjetaHeroBorde: '#1E293B',
-  tarjetaHeroTexto: '#F8FAFC',
-  tarjetaHeroSubtexto: '#94A3B8',
+  tarjetaHero: '#FFFFFF',
+  tarjetaHeroBorde: '#E5E5EA',
+  tarjetaHeroTexto: '#1D1D1F',
+  tarjetaHeroSubtexto: '#6E6E73',
+  tarjetaHeroCaja: '#F8FAFC',
+  tarjetaHeroCajaBorde: '#E5E5EA',
   fondoPildora: '#F1F5F9',
   acentoSuave: '#EEF2FF',
   positivoSuave: '#DCFCE7',
@@ -39,8 +64,62 @@ export const colores = {
   sombraTarjeta: {
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.08,
+    shadowOpacity: 0.06,
+    shadowRadius: 16,
+    elevation: 3,
+  },
+};
+
+export const paletaOscura: PaletaColores = {
+  fondo: '#0B0F17',
+  superficie: '#161C28',
+  texto: '#F8FAFC',
+  textoSecundario: '#94A3B8',
+  acento: '#818CF8',
+  acentoDeshabilitado: '#4338CA',
+  sobreAcento: '#FFFFFF',
+  error: '#F87171',
+  positivo: '#34D399',
+  borde: '#1E293B',
+  tarjetaHero: '#161C28',
+  tarjetaHeroBorde: '#1E293B',
+  tarjetaHeroTexto: '#F8FAFC',
+  tarjetaHeroSubtexto: '#94A3B8',
+  tarjetaHeroCaja: '#0F172A',
+  tarjetaHeroCajaBorde: '#1E293B',
+  fondoPildora: '#1E293B',
+  acentoSuave: '#1E1B4B',
+  positivoSuave: '#064E3B',
+  errorSuave: '#450A0A',
+  sombraTarjeta: {
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35,
     shadowRadius: 16,
     elevation: 4,
   },
-} as const;
+};
+
+export const colores: PaletaColores = { ...paletaClara };
+
+let temaActual: ModoTema = 'claro';
+const listeners = new Set<(modo: ModoTema) => void>();
+
+export function getTemaActual(): ModoTema {
+  return temaActual;
+}
+
+export function setTemaActual(modo: ModoTema): void {
+  temaActual = modo;
+  Object.assign(colores, modo === 'oscuro' ? paletaOscura : paletaClara);
+  for (const listener of listeners) {
+    listener(modo);
+  }
+}
+
+export function suscribirTema(listener: (modo: ModoTema) => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}

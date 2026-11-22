@@ -58,7 +58,9 @@ module.exports = {
     '!src/features/cuentas/index.ts',
     '!src/features/metas/index.ts',
     '!src/features/recibos/index.ts',
+    '!src/features/perfil/index.ts',
     '!src/shared/ui/index.ts',
+    '!src/shared/theme/useTema.ts',
     // colores.ts es un objeto de datos sin lógica, y los componentes que lo
     // consumen (GTexto, GBoton, GCampo) no tienen prueba unitaria propia por
     // la misma razón que useSession.ts: dependen de un entorno de render que

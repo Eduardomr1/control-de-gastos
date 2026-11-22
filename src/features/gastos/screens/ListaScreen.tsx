@@ -81,6 +81,23 @@ export function ListaScreen() {
     [eliminar]
   );
 
+  const editarGasto = useCallback((item: Expense) => {
+    const entero = Math.floor(item.amountCents / 100);
+    const centavos = String(item.amountCents % 100).padStart(2, '0');
+    router.push({
+      pathname: '/add',
+      params: {
+        id: item.id,
+        amount: `${entero}.${centavos}`,
+        categoryId: item.categoryId,
+        note: item.note ?? '',
+        cuentaId: item.cuentaId ?? '',
+        occurredAt: item.occurredAt,
+        reciboUri: item.reciboUri ?? '',
+      },
+    });
+  }, []);
+
   const contenido = useMemo(
     () => (
       <ContenidoLista
@@ -93,6 +110,7 @@ export function ListaScreen() {
         categorias={categorias}
         total={total}
         onSalir={isRemote ? signOut : undefined}
+        onEditar={editarGasto}
         onEliminar={confirmarEliminar}
       />
     ),
@@ -105,6 +123,7 @@ export function ListaScreen() {
       secciones,
       categorias,
       total,
+      editarGasto,
       confirmarEliminar,
     ]
   );
@@ -190,6 +209,7 @@ interface FilaGastoItemProps {
   readonly isFirst: boolean;
   readonly isLast: boolean;
   readonly categoria: Category | undefined;
+  readonly onEditar?: ((item: Expense) => void) | undefined;
   readonly onEliminar: (id: string, label: string) => void;
 }
 
@@ -205,12 +225,17 @@ export const FilaGastoItem = memo(
     isFirst,
     isLast,
     categoria,
+    onEditar,
     onEliminar,
   }: FilaGastoItemProps) {
     const montoFormateado = useMemo(
       () => formatMoney(item.amountCents, item.currency),
       [item.amountCents, item.currency]
     );
+
+    const handleEditar = useCallback(() => {
+      onEditar?.(item);
+    }, [item, onEditar]);
 
     const handleEliminar = useCallback(() => {
       onEliminar(item.id, montoFormateado);
@@ -221,15 +246,13 @@ export const FilaGastoItem = memo(
       [absoluteIndex]
     );
 
-    const cardStyle = useMemo(
-      () => [
-        styles.cardBase,
-        isFirst && styles.cardFirst,
-        isLast && styles.cardLast,
-        !isLast && styles.cardNotLast,
-      ],
-      [isFirst, isLast]
-    );
+    const cardStyle = [
+      styles.cardBase,
+      { backgroundColor: colores.superficie, borderColor: colores.borde },
+      isFirst && styles.cardFirst,
+      isLast && styles.cardLast,
+      !isLast && styles.cardNotLast,
+    ];
 
     return (
       <Animated.View entering={enteringAnim} style={cardStyle}>
@@ -237,6 +260,7 @@ export const FilaGastoItem = memo(
           expense={item}
           index={absoluteIndex}
           categoria={categoria}
+          onPress={handleEditar}
           onLongPress={handleEliminar}
           onSwipeEliminar={handleEliminar}
         />
@@ -259,6 +283,7 @@ export const FilaGastoItem = memo(
       prev.categoria?.id === next.categoria?.id &&
       prev.categoria?.name === next.categoria?.name &&
       prev.categoria?.color === next.categoria?.color &&
+      prev.onEditar === next.onEditar &&
       prev.onEliminar === next.onEliminar
     );
   }
@@ -274,6 +299,7 @@ interface ContenidoListaProps {
   readonly categorias: ReturnType<typeof useGastos>['categorias'];
   readonly total: number;
   readonly onSalir?: (() => void) | undefined;
+  readonly onEditar?: ((item: Expense) => void) | undefined;
   readonly onEliminar: (id: string, label: string) => void;
 }
 
@@ -287,6 +313,7 @@ export const ContenidoLista = memo(function ContenidoLista({
   categorias,
   total,
   onSalir,
+  onEditar,
   onEliminar,
 }: ContenidoListaProps) {
   const scrollY = useSharedValue(0);
@@ -371,15 +398,16 @@ export const ContenidoLista = memo(function ContenidoLista({
           isFirst={isFirst}
           isLast={isLast}
           categoria={categoria}
+          onEditar={onEditar}
           onEliminar={onEliminar}
         />
       );
     },
-    [categorias, onEliminar]
+    [categorias, onEditar, onEliminar]
   );
 
   return (
-    <SafeAreaView style={styles.safeArea} testID="screen-lista">
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colores.fondo }]} testID="screen-lista">
       <HeaderColapsable
         scrollY={scrollY}
         currentMonth={currentMonth}

@@ -43,6 +43,26 @@ export async function createExpense(input: NewExpenseInput): Promise<Expense> {
   return expense;
 }
 
+export async function updateExpense(
+  id: string,
+  input: NewExpenseInput,
+): Promise<Expense> {
+  const expense: Expense = {
+    id,
+    amountCents: input.amountCents,
+    currency: input.currency,
+    categoryId: input.categoryId,
+    occurredAt: input.occurredAt,
+    ...(input.note !== undefined ? { note: input.note } : {}),
+    ...(input.cuentaId !== undefined ? { cuentaId: input.cuentaId } : {}),
+    ...(input.reciboUri !== undefined ? { reciboUri: input.reciboUri } : {}),
+    syncState: 'synced',
+    updatedAt: new Date().toISOString(),
+  };
+  expenseCache.upsert(expense);
+  return expense;
+}
+
 export async function deleteExpense(id: string): Promise<void> {
   const now = new Date().toISOString();
   expenseCache.write(

@@ -25,6 +25,7 @@ export interface FilaGastoProps {
   readonly index: number;
   /** Ausente sin red: la fila cae al identificador crudo. */
   readonly categoria: Category | undefined;
+  readonly onPress?: (() => void) | undefined;
   readonly onLongPress: () => void;
   readonly onSwipeEliminar?: (() => void) | undefined;
 }
@@ -39,6 +40,7 @@ export function areFilaGastoPropsEqual(
   nextProps: FilaGastoProps
 ): boolean {
   if (prevProps.index !== nextProps.index) return false;
+  if (prevProps.onPress !== nextProps.onPress) return false;
   if (prevProps.onLongPress !== nextProps.onLongPress) return false;
   if (prevProps.onSwipeEliminar !== nextProps.onSwipeEliminar) return false;
 
@@ -77,6 +79,7 @@ export const FilaGasto = memo(function FilaGasto({
   expense,
   index,
   categoria,
+  onPress,
   onLongPress,
   onSwipeEliminar,
 }: FilaGastoProps) {
@@ -196,14 +199,11 @@ export const FilaGasto = memo(function FilaGasto({
     [apilado]
   );
 
-  const rowPressableStyle = useMemo(
-    () => [
-      styles.rowPressable,
-      { minHeight: rowMinHeight() },
-      apilado ? styles.rowPressableApilado : styles.rowPressableHorizontal,
-    ],
-    [apilado]
-  );
+  const rowPressableStyle = [
+    styles.rowPressable,
+    { minHeight: rowMinHeight(), backgroundColor: colores.superficie },
+    apilado ? styles.rowPressableApilado : styles.rowPressableHorizontal,
+  ];
 
   const montoStyle = useMemo(
     () => [styles.montoGasto, apilado ? undefined : styles.montoGastoMargin],
@@ -245,6 +245,7 @@ export const FilaGasto = memo(function FilaGasto({
         style={filaAnimatedStyle}
       >
         <GAnimatedPressable
+          onPress={onPress}
           onLongPress={onLongPress}
           accessibilityHint={a11y.hint}
           testID={`gasto-${index}`}
@@ -269,7 +270,7 @@ export const FilaGasto = memo(function FilaGasto({
 
           {/* Detalle del Gasto: Categoría, Nota y Fecha */}
           <View style={detalleContainerStyle}>
-            <GTexto variante="body" style={styles.nombreGasto}>
+            <GTexto variante="body" color={colores.texto} style={styles.nombreGasto}>
               {nombre}
             </GTexto>
             <GTexto variante="caption" color={colores.textoSecundario}>

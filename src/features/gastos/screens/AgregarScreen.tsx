@@ -10,40 +10,60 @@ import { GAnimatedPressable, GBoton, GCampo, GTexto } from '@/shared/ui';
 import { useCategorias } from '@/features/categorias';
 import { SelectorDeCuenta, useCuentas } from '@/features/cuentas';
 import { draftOccurredAt } from '../api';
-import { useCrearGasto } from '../hooks/useCrearGasto';
+import { useCrearGasto, useEditarGasto } from '../hooks/useCrearGasto';
 import { validarEntradaGasto } from '../validacion';
 
 export function AgregarScreen() {
   const params = useLocalSearchParams<{
+    id?: string;
     amount?: string;
+    categoryId?: string;
     note?: string;
+    cuentaId?: string;
+    occurredAt?: string;
     fecha?: string;
     reciboUri?: string;
   }>();
 
+  const esEdicion = Boolean(params.id);
+
   const [amount, setAmount] = useState(params.amount ?? '');
-  const [categoryId, setCategoryId] = useState<string>('comida');
+  const [categoryId, setCategoryId] = useState<string>(params.categoryId || 'comida');
   const [note, setNote] = useState(params.note ?? '');
   const [fecha, setFecha] = useState(params.fecha ?? '');
   const [reciboUri, setReciboUri] = useState(params.reciboUri ?? '');
-  const [cuentaId, setCuentaId] = useState<string | undefined>();
+  const [cuentaId, setCuentaId] = useState<string | undefined>(
+    params.cuentaId ? params.cuentaId : undefined,
+  );
   const { data: categories = [] } = useCategorias();
   const { cuentas } = useCuentas();
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (params.amount !== undefined) setAmount(params.amount);
+    if (params.categoryId) setCategoryId(params.categoryId);
     if (params.note !== undefined) setNote(params.note);
+    if (params.cuentaId) setCuentaId(params.cuentaId);
     if (params.fecha !== undefined) setFecha(params.fecha);
     if (params.reciboUri !== undefined) setReciboUri(params.reciboUri);
-  }, [params.amount, params.note, params.fecha, params.reciboUri]);
+  }, [
+    params.amount,
+    params.categoryId,
+    params.note,
+    params.cuentaId,
+    params.fecha,
+    params.reciboUri,
+  ]);
+
+  const resolverNombreCategoria = (id: string) =>
+    categories.find((c) => c.id === id)?.name ?? id;
 
   // El aviso de presupuesto nombra la categoria, y el nombre lo tiene esta
   // pantalla, no el hook. Pasarselo evita que gastos tenga que ir a pedir las
   // categorias por su cuenta para armar una cadena.
-  const mutation = useCrearGasto(
-    (id) => categories.find((c) => c.id === id)?.name ?? id,
-  );
+  const crearMutation = useCrearGasto(resolverNombreCategoria);
+  const editarMutation = useEditarGasto(resolverNombreCategoria);
+  const estaGuardando = crearMutation.isPending || editarMutation.isPending;
 
   // La primera cuenta manda mientras el usuario no elija otra. Con una sola
   // cuenta el selector ni se dibuja, y aun asi el movimiento queda asignado:
@@ -65,10 +85,20 @@ export function AgregarScreen() {
     }
 
     setError(null);
-    mutation.mutate({
+    const occurredAtFinal = fecha
+      ? draftOccurredAt(fecha)
+      : params.occurredAt || draftOccurredAt();
+
+    const payload = {
       ...validacion.payload,
-      occurredAt: draftOccurredAt(fecha || undefined),
-    });
+      occurredAt: occurredAtFinal,
+    };
+
+    if (esEdicion && params.id) {
+      editarMutation.mutate({ id: params.id, input: payload });
+    } else {
+      crearMutation.mutate(payload);
+    }
   }
 
   return (
@@ -102,7 +132,7 @@ export function AgregarScreen() {
         </GAnimatedPressable>
 
         <GTexto variante="label" style={{ fontWeight: '600' }}>
-          Nuevo gasto
+          {esEdicion ? 'Editar gasto' : 'Nuevo gasto'}
         </GTexto>
 
         {/* Contrapeso del botón Cancelar: mantiene el título centrado. */}
@@ -302,10 +332,16 @@ export function AgregarScreen() {
       >
         <GBoton
           testID="btn-guardar"
-          label={mutation.isPending ? 'Guardando…' : 'Registrar gasto'}
-          busy={mutation.isPending}
+          label={
+            estaGuardando
+              ? 'Guardando…'
+              : esEdicion
+                ? 'Guardar cambios'
+                : 'Registrar gasto'
+          }
+          busy={estaGuardando}
           onPress={onSave}
-          accessibilityLabel="Guardar gasto"
+          accessibilityLabel={esEdicion ? 'Guardar cambios del gasto' : 'Guardar gasto'}
         />
       </Animated.View>
     </SafeAreaView>

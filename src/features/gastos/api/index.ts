@@ -18,6 +18,7 @@ import * as local from './expenses.local';
 interface RemoteModule {
   fetchExpenses(): Promise<Expense[]>;
   createExpense(input: NewExpenseInput): Promise<Expense>;
+  updateExpense(id: string, input: NewExpenseInput): Promise<Expense>;
   deleteExpense(id: string): Promise<void>;
 }
 
@@ -38,6 +39,10 @@ export function fetchExpenses(): Promise<Expense[]> {
 
 export function createExpense(input: NewExpenseInput): Promise<Expense> {
   return backend().createExpense(input);
+}
+
+export function updateExpense(id: string, input: NewExpenseInput): Promise<Expense> {
+  return backend().updateExpense(id, input);
 }
 
 export function deleteExpense(id: string): Promise<void> {

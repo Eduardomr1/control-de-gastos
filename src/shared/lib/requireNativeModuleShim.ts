@@ -42,6 +42,7 @@ function createSafeFallbackModule(_moduleName: string): unknown {
     __isFallback: true,
     isSupported: false,
     Orientation: { portrait: 'portrait', landscape: 'landscape' },
+    getRegistrationInfoAsync: async () => null,
     addListener: () => ({ remove: () => undefined }),
     removeListeners: () => undefined,
   };
