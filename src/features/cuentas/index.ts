@@ -11,3 +11,26 @@ export { saldosPorCuenta, saldoTotal } from './saldos';
 export { limpiarCuentas } from './api/cuentas.local';
 export { CUENTA_GENERAL } from './types';
 export type { Cuenta, SaldoDeCuenta } from './types';
+export {
+  calcularPagoMensualFijo,
+  generarTablaAmortizacion,
+  simularPlanLiquidacion,
+  compararEstrategiasLiquidacion,
+  analizarSaludCrediticia,
+} from './debtPayoffEngine';
+export type {
+  EstrategiaLiquidacion,
+  MotivoNoAmortizable,
+  NivelUtilizacionCredito,
+  CuentaDeuda,
+  ParametrosAmortizacion,
+  CuotaAmortizacion,
+  TablaAmortizacion,
+  ParametrosPlanLiquidacion,
+  ResumenDeudaLiquidada,
+  PasoPlanMensual,
+  PlanLiquidacionDeudas,
+  ComparacionEstrategias,
+  UtilizacionCuentaCredito,
+  DiagnosticoSaludCrediticia,
+} from './debtPayoffEngine';
