@@ -137,6 +137,22 @@ Motor de matemática financiera para proyectar y acelerar el cumplimiento de met
 
 → [`src/features/metas/savingsGoalEngine.ts`](./src/features/metas/savingsGoalEngine.ts) · [`src/features/metas/savingsGoalEngine.test.ts`](./src/features/metas/savingsGoalEngine.test.ts)
 
+### 7. Motor de Amortización y Optimización de Liquidación de Deudas
+
+Motor determinista de matemática crediticia para cuentas de crédito y préstamos, implementado al 100% con aritmética entera en centavos y puntos básicos (`bps`, `10_000 bps = 100.00%`) mediante `BigInt`, sin punto flotante ni `Math.round`:
+
+- **Cálculo de Cuota Fija Óptima y Tabla de Amortización (`calcularPagoMensualFijo`, `generarTablaAmortizacion`):**
+  - Interés mensual exacto con redondeo *half-up* sobre `BigInt`: $\text{interés} = \text{halfUp}\left(\frac{\text{saldo} \cdot \text{APR}_{\text{bps}}}{120{,}000}\right)$.
+  - Búsqueda binaria entera sobre el simulador de centavos para determinar la cuota mínima exacta que liquida un crédito dentro del plazo sin sobrepagos ni residuos de punto flotante.
+  - Detección temprana de amortización negativa o estancada (`pago_insuficiente_para_intereses`) y control de horizonte máximo (`excede_horizonte_maximo`).
+- **Simulación Multi-Deuda con Efecto Cascada (`simularPlanLiquidacion`, `compararEstrategiasLiquidacion`):**
+  - Modelado de estrategias **Avalancha** (mayor tasa primero, menor costo financiero) y **Bola de Nieve** (menor saldo primero, victorias tempranas) con *rollover* automático de los pagos mínimos liberados conforme se salda cada cuenta.
+  - Comparación cuantitativa lado a lado: ahorro exacto en intereses, diferencia de meses hasta libertad financiera y mes de cierre de la primera deuda bajo cada estrategia.
+- **Diagnóstico de Salud Crediticia (`analizarSaludCrediticia`):**
+  - Utilización individual y global en `bps` con niveles (`saludable`, `moderado`, `alto`, `critico`), monto exacto de abono requerido para regresar al umbral saludable ($\le 30\%$), tasa anual ponderada por saldo y relación servicio de deuda / ingreso (DTI).
+
+→ [`src/features/cuentas/debtPayoffEngine.ts`](./src/features/cuentas/debtPayoffEngine.ts) · [`src/features/cuentas/debtPayoffEngine.test.ts`](./src/features/cuentas/debtPayoffEngine.test.ts)
+
 ---
 
 ## Cómo funciona la sincronización
