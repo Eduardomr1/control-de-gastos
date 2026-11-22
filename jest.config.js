@@ -35,6 +35,9 @@ module.exports = {
     // ocr/index.ts solo llama al binding nativo; lo que puede fallar en
     // silencio vive en normalizar.ts, que si se prueba.
     '!src/shared/lib/ocr/index.ts',
+    '!src/shared/lib/reanimatedShim.ts',
+    '!src/shared/lib/svgShim.tsx',
+    '!src/shared/lib/requireNativeModuleShim.ts',
     // El corpus es un arreglo de datos de prueba, no codigo.
     '!src/features/recibos/__fixtures__/**',
     '!src/features/gastos/store/syncQueueInstance.ts',
