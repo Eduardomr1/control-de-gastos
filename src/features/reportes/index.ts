@@ -19,3 +19,31 @@ export type {
   ResumenFiscalCategoria,
   ResumenFiscalPeriodo,
 } from './fiscalSummaryEngine';
+export {
+  BPS_CIEN_PORCIENTO,
+  ESCALA_FACTOR,
+  avanzarIndiceEscala,
+  calcularFactorMensualDesdeAnualEscala,
+  calcularRatioDtiBps,
+  calcularVelocidadAhorro,
+  clasificarSaludDti,
+  construirCurvaPoderAdquisitivo,
+  dividirHalfUpBigInt,
+  dividirSignedHalfUpBigInt,
+} from './purchasingPowerCurve';
+export type {
+  CurvaPoderAdquisitivo,
+  NivelSaludDti,
+  ParametrosCurvaPoderAdquisitivo,
+  PuntoCurvaPoderAdquisitivo,
+  ResultadoVelocidadAhorro,
+} from './purchasingPowerCurve';
+export { proyectarPatrimonioAnual } from './annualProjectionEngine';
+export type {
+  EstadoFinalDeudaProyeccion,
+  EstrategiaAmortizacionProyeccion,
+  ParametrosProyeccionAnual,
+  PasivoProyeccionInput,
+  ProyeccionPatrimonioAnual,
+  PuntoProyeccionMensual,
+} from './annualProjectionEngine';
