@@ -181,6 +181,19 @@ Motor determinista de analítica de ingresos personales para distinguir estabili
 
 → [`src/features/ingresos/incomeVolatilityEngine.ts`](./src/features/ingresos/incomeVolatilityEngine.ts) · [`src/features/ingresos/incomeVolatilityEngine.test.ts`](./src/features/ingresos/incomeVolatilityEngine.test.ts)
 
+### 10. Motor de Proyección Patrimonial Anual, Poder Adquisitivo Real y DTI
+
+Motor determinista de planeación patrimonial a 12 meses (configurable hasta 60 meses) y deflación inflacionaria, implementado al 100% con aritmética entera en centavos y puntos básicos (`bps`, `10_000 bps = 100.00%`) mediante `BigInt`, sin punto flotante, `Math.pow` ni `Math.round` (BUG-001):
+
+- **Curva de Poder Adquisitivo Real (`construirCurvaPoderAdquisitivo`, `calcularFactorMensualDesdeAnualEscala`):**
+  - Búsqueda binaria entera sobre `BigInt` escalado a $10^{12}$ para obtener la raíz 12-ésima exacta equivalente a tasas anuales de inflación o rendimiento.
+  - Deflación mes a mes a pesos constantes del periodo base, cálculo de erosión inflacionaria (`nominalCents - realCents`), razón servicio de deuda / ingreso (`calcularRatioDtiBps`, `clasificarSaludDti`) y velocidad de ahorro (`calcularVelocidadAhorro`).
+- **Proyección Patrimonial Multi-Deuda y Conservación Contable (`proyectarPatrimonioAnual`):**
+  - Simulación conjunta de activos líquidos, inversiones con rendimiento compuesto mensual y amortización de pasivos con *rollover* automático bajo estrategias **Avalancha** y **Bola de Nieve**.
+  - Conservación exacta de la identidad contable mes a mes ($\Delta\text{Patrimonio} = \text{Ingresos} - \text{Gastos} + \text{Rendimientos} - \text{Intereses}$), detección de mes de libertad financiera y cruce a patrimonio positivo, e integración con el beneficio fiscal de `fiscalSummaryEngine` y el ingreso conservador de `incomeVolatilityEngine`.
+
+→ [`src/features/reportes/annualProjectionEngine.ts`](./src/features/reportes/annualProjectionEngine.ts) · [`src/features/reportes/purchasingPowerCurve.ts`](./src/features/reportes/purchasingPowerCurve.ts) · [`src/features/reportes/annualProjectionEngine.test.ts`](./src/features/reportes/annualProjectionEngine.test.ts)
+
 ---
 
 ## Cómo funciona la sincronización
