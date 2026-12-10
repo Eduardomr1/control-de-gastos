@@ -194,6 +194,33 @@ Motor determinista de planeación patrimonial a 12 meses (configurable hasta 60 
 
 → [`src/features/reportes/annualProjectionEngine.ts`](./src/features/reportes/annualProjectionEngine.ts) · [`src/features/reportes/purchasingPowerCurve.ts`](./src/features/reportes/purchasingPowerCurve.ts) · [`src/features/reportes/annualProjectionEngine.test.ts`](./src/features/reportes/annualProjectionEngine.test.ts)
 
+### 11. Motor de Auditoría de Suscripciones, Price Creep y Micro-Fugas (`SubscriptionAuditEngine`)
+
+Motor determinista para identificar fugas recurrentes y calcular su ROI anual en centavos enteros y puntos básicos (`bps`) mediante aritmética `BigInt`, sin punto flotante ni `Math.round` (BUG-001) y con agrupamiento por hora local (BUG-002):
+
+- **Detección de Suscripciones Zombis y Duplicadas (`detectarSuscripcionesZombi`, `detectarSuscripcionesDuplicadas`):**
+  - Identifica servicios sin uso reciente (`>= 45 días`), cero usos en los últimos 30 días, pruebas gratuitas convertidas o bajas pendientes, calculando el costo por uso en centavos.
+  - Normaliza comercios (`normalizarNombreComercio`) para detectar cobros paralelos de la misma marca (`mismo_servicio`) o solapamiento dentro de familias funcionales (`streaming_video`, `streaming_musica`, `almacenamiento_nube`, `ia_productividad`, `fitness_gimnasio`, `membresia_entregas` y grupos personalizados).
+- **Detección de *Price Creep*, Micro-Fugas y ROI Anual (`detectarPriceCreep`, `detectarMicroFugas`, `calcularRoiAnualAhorro`, `auditarSuscripcionesYFugas`):**
+  - Detecta incrementos graduales de tarifa en el historial cronológico (`comparaInstantes`) y discrepancias frente al monto declarado en `Recurrente`.
+  - Agrupa gastos hormiga recurrentes por comercio y por categoría sin contaminar suscripciones formales ni borrados lógicos (`deletedAt`), y consolida hallazgos evitando doble contabilidad entre zombis, duplicados y *price creep*.
+  - Proyecta el ahorro anual directo más el rendimiento compuesto de oportunidad a 12 y 36 meses mediante búsqueda binaria entera sobre `BigInt`.
+
+→ [`src/features/recurrentes/subscriptionAuditEngine.ts`](./src/features/recurrentes/subscriptionAuditEngine.ts) · [`src/features/recurrentes/subscriptionAuditEngine.test.ts`](./src/features/recurrentes/subscriptionAuditEngine.test.ts)
+
+### 12. Motor de Barrido Base Cero de Excedentes y Ahorro Redirigido (`SavingsSweepEngine`)
+
+Motor determinista de asignación base cero hacia metas de ahorro activas que integra excedentes presupuestarios, micro-ahorro por redondeo y flujo recuperado de `SubscriptionAuditEngine`, manteniendo conservación exacta al centavo (`allocateCents`, `assertCents`, `BigInt`):
+
+- **Redondeo de Gastos y Pool Base Cero (`calcularAhorroPorRedondeo`, `construirPoolBarridoCero`, `extraerAhorroRedirigidoDeAuditoria`):**
+  - Calcula el cambio automático al siguiente múltiplo entero (`$10`, `$50`, `$100` MXN) con multiplicador, filtro local por `monthKeyOf` (BUG-002) y topes por transacción o periodo.
+  - Extrae de forma deduplicada el ahorro mensual y anual de los hallazgos seleccionados de `SubscriptionAuditEngine` y retiene la reserva mínima de liquidez antes del barrido.
+- **Estrategias de Barrido y Rollover Multi-Periodo (`ejecutarBarridoAhorro`, `simularBarridoMultiPeriodo`):**
+  - Soporta asignación determinista e invariante ante permutaciones en tres modos: `cascada_urgencia` (prioridad + fecha límite + id), `proporcional_ponderado` (Hamilton vía `allocateCents` / `optimizarDistribucionExcedente`) y `porcentaje_fijo_bps` (`10_000 bps` con redistribución automática por saturación).
+  - Calcula el avance en `bps`, los meses acelerados en cada meta gracias al ahorro recurrente redirigido y simula trayectorias multi-periodo (hasta 60 meses) con *rollover* automático al completarse las metas prioritarias.
+
+→ [`src/features/metas/savingsSweepEngine.ts`](./src/features/metas/savingsSweepEngine.ts) · [`src/features/metas/savingsSweepEngine.test.ts`](./src/features/metas/savingsSweepEngine.test.ts)
+
 ---
 
 ## Cómo funciona la sincronización
