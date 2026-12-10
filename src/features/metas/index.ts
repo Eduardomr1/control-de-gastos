@@ -23,3 +23,32 @@ export type {
   AsignacionMeta,
   PlanDistribucionMetas,
 } from './savingsGoalEngine';
+export {
+  SavingsSweepEngine,
+  anualizarFlujoBarridoCents,
+  calcularAhorroPorRedondeo,
+  construirPoolBarridoCero,
+  ejecutarBarridoAhorro,
+  extraerAhorroRedirigidoDeAuditoria,
+  simularBarridoMultiPeriodo,
+} from './savingsSweepEngine';
+export type {
+  AsignacionBarridoMeta,
+  DesgloseAhorroRedirigidoPorTipo,
+  DetalleRedondeoTransaccion,
+  EstrategiaBarridoMetas,
+  FlujoLibrePeriodoInput,
+  GastoRedondeoInput,
+  MetaBarridoInput,
+  OpcionesExtraccionAuditoria,
+  ParametrosBarridoAhorro,
+  ParametrosPoolBarridoCero,
+  ParametrosRedondeoBarrido,
+  ParametrosSimulacionMultiPeriodo,
+  PoolBarridoCero,
+  ResultadoAhorroRedirigido,
+  ResultadoBarridoAhorro,
+  ResultadoBarridoRedondeo,
+  SimulacionBarridoMultiPeriodo,
+  SnapshotMesBarrido,
+} from './savingsSweepEngine';
