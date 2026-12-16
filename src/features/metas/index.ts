@@ -52,3 +52,28 @@ export type {
   SimulacionBarridoMultiPeriodo,
   SnapshotMesBarrido,
 } from './savingsSweepEngine';
+export {
+  EmergencyStressEngine,
+  calcularRunwayExacto,
+  clasificarGastosEstres,
+  generarEscenariosEstresEstandar,
+  simularEscenarioEstres,
+  simularEstresFinanciero,
+} from './emergencyStressEngine';
+export type {
+  ClasificacionGastoEstres,
+  DesgloseGastosEstres,
+  EscenarioEstresInput,
+  NivelResilienciaFinanciera,
+  ParametrosSimulacionEstres,
+  PartidaGastoEstres,
+  PartidaGastoEstresNormalizada,
+  PerfilEstabilidadEstres,
+  RecomendacionFondoEstres,
+  ResultadoEscenarioEstres,
+  ResultadoRunwayExacto,
+  ResultadoTrayectoriaEstres,
+  SimulacionEstresCompleto,
+  SnapshotMesEstres,
+  TipoEscenarioEstres,
+} from './emergencyStressEngine';
