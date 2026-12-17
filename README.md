@@ -221,6 +221,34 @@ Motor determinista de asignación base cero hacia metas de ahorro activas que in
 
 → [`src/features/metas/savingsSweepEngine.ts`](./src/features/metas/savingsSweepEngine.ts) · [`src/features/metas/savingsSweepEngine.test.ts`](./src/features/metas/savingsSweepEngine.test.ts)
 
+### 13. Simulador de Estrés Financiero y Brecha de Fondo de Emergencia (`EmergencyStressEngine`)
+
+Motor determinista para evaluar la resiliencia patrimonial ante choques de ingreso o liquidez, operando al 100% en centavos enteros (`assertCents`, `sumCents`) y puntos básicos (`bps`, `10_000 bps = 100.00%`) mediante aritmética entera `BigInt`, sin punto flotante ni `Math.round` (BUG-001):
+
+- **Clasificación Esencial vs Recortable y Runway Exacto (`clasificarGastosEstres`, `calcularRunwayExacto`):**
+  - Separa gastos mensuales en `esencial` (incluyendo servicio mínimo obligatorio de deudas) y `recortable` con porcentaje máximo configurable (`recorteMaxBps`), calculando el ahorro potencial en modo austeridad y ordenando los recortes prioritarios.
+  - Calcula la supervivencia exacta en días (convención comercial de 30 días/mes), meses enteros y meses en `bps` mediante división entera en `BigInt`, detectando escenarios autosuficientes (`burn === 0`) y quiebras inmediatas en el día 0.
+- **Simulación de Choques, Austeridad y Brecha del Fondo (`generarEscenariosEstresEstandar`, `simularEscenarioEstres`, `simularEstresFinanciero`):**
+  - Evalúa la batería estándar de cuatro escenarios (`despido_total_3m`, `despido_prolongado_6m`, `caida_ingresos_40` y `choque_imprevisto_combinado`) o escenarios personalizados con choque único inicial, gasto médico/temporal adicional, liquidación inicial y seguro de desempleo temporal.
+  - Compara cada trayectoria `sinAusteridad` frente a `conAusteridad` para cuantificar los días de runway ganados (`diasGanadosContinuo`, `diasGanadosSimulado`) y si el recorte evita el agotamiento.
+  - Dimensiona el fondo de emergencia recomendado según perfil de estabilidad (`fijo_asalariado`, `variable_comisiones`, `freelance_independiente`) y dependientes económicos, entregando la brecha exacta al centavo (`brechaFondoEsencialCents`, `brechaFondoTotalCents`, `brechaPeorEscenarioSinAusteridadCents`), plazo de cierre e índice de resiliencia (`indiceResilienciaBps`, `nivelResiliencia`).
+
+→ [`src/features/metas/emergencyStressEngine.ts`](./src/features/metas/emergencyStressEngine.ts) · [`src/features/metas/emergencyStressEngine.test.ts`](./src/features/metas/emergencyStressEngine.test.ts)
+
+### 14. Sincronizador de Facturas con el Ciclo de Nómina (`PaycheckAlignerEngine`)
+
+Motor determinista para eliminar valles negativos intra-mes causados por desfase entre fechas de vencimiento y días de cobro, construido con aritmética en centavos enteros (`assertCents`, `splitCents`, `allocateCents`, `BigInt`) y calendario local real (`diasDelMes`, BUG-002):
+
+- **Calendario de Nómina y Libro Diario de Liquidez (`generarCalendarioPagos`, `construirLineaTiempoLiquidez`):**
+  - Genera ocurrencias exactas para esquemas `semanal`, `catorcenal`, `quincenal` y `mensual` respetando los días reales de cada mes (incluyendo febrero normal y bisiesto).
+  - Modela el saldo diario acreditando ingresos antes de los cargos del mismo día y cuantificando la profundidad del valle negativo (`deficitIntraMesCents`), día crítico (`diaSaldoMinimo`) y días en rojo (`diasEnNegativo`).
+- **Alineación, Planificador de Parcialidades y Puntaje de Liquidez (`alinearFacturasConNomina`, `planificarParcialidades`, `calcularPuntajeLiquidez`):**
+  - Reprograma facturas dentro de su ventana de flexibilidad (`diasFlexAntes`, `diasFlexDespues`) por prioridad (`critica`, `normal`, `flexible`) para eliminar o minimizar el valle negativo intra-mes y alinearlas con los días de pago.
+  - Cuando mover vencimientos no basta, fracciona facturas elegibles (`maxParcialidades`) mediante reparto equitativo (`splitCents`) o ponderado por holgura de cada ventana de nómina sin perder ni inventar centavos.
+  - Califica la liquidez del excedente (`puntajeBps` y nivel `critica` / `ajustada` / `estable` / `holgada`) ponderando cobertura del valle mínimo (50%), tasa de excedente (30%) y días holgados (20%), integrándose directamente con `EmergencyStressEngine` para acelerar el cierre de la brecha del fondo de emergencia.
+
+→ [`src/features/presupuestos/paycheckAlignerEngine.ts`](./src/features/presupuestos/paycheckAlignerEngine.ts) · [`src/features/presupuestos/paycheckAlignerEngine.test.ts`](./src/features/presupuestos/paycheckAlignerEngine.test.ts)
+
 ---
 
 ## Cómo funciona la sincronización
