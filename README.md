@@ -249,6 +249,16 @@ Motor determinista para eliminar valles negativos intra-mes causados por desfase
 
 → [`src/features/presupuestos/paycheckAlignerEngine.ts`](./src/features/presupuestos/paycheckAlignerEngine.ts) · [`src/features/presupuestos/paycheckAlignerEngine.test.ts`](./src/features/presupuestos/paycheckAlignerEngine.test.ts)
 
+### 15. Detector de Anomalías de Gasto con Estadística Robusta (`SpendingAnomalyEngine`)
+
+Compara el gasto del mes contra una ventana móvil de meses previos (`mesesBase`, por defecto 6) usando **mediana y MAD** en lugar de media y desviación estándar: un solo mes extraordinario no mueve la línea base, así que no esconde la siguiente anomalía real.
+
+- **Puntaje z modificado entero (`calcularPuntajeZModificado`):** `0.6745 · (x − mediana) / MAD` calculado en milésimas con `BigInt` y redondeo half-up simétrico; si la MAD es cero recurre a la desviación absoluta media (`0.7979`), y si tampoco hay dispersión usa una desviación relativa mínima de 10% (`DESVIACION_MINIMA_SIN_DISPERSION_BPS`).
+- **Clasificación por categoría (`detectarAnomaliasGasto`):** `atipico_alza`, `elevado`, `nuevo`, `caida`, `historial_insuficiente` o `normal`, con umbrales configurables (`umbralElevadoMilesimas`, `umbralAtipicoMilesimas`) y un `montoMinimoAlertaCents` que evita alertar por alzas estadísticas pero insignificantes. Los meses sin gasto cuentan como cero solo después de la primera aparición de la categoría.
+- **Tickets atípicos y nivel de alerta:** audita cada transacción del mes contra la mediana histórica de tickets de su categoría (aunque el total mensual sea normal) y resume el reporte en `sin_alertas` / `vigilancia` / `critica`, con exceso alertado en centavos exactos. El mes se deriva de la hora local del ISO (BUG-002).
+
+→ [`src/features/reportes/spendingAnomalyEngine.ts`](./src/features/reportes/spendingAnomalyEngine.ts) · [`src/features/reportes/spendingAnomalyEngine.test.ts`](./src/features/reportes/spendingAnomalyEngine.test.ts)
+
 ---
 
 ## Cómo funciona la sincronización
