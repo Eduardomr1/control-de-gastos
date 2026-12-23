@@ -9,12 +9,27 @@
  */
 
 import { DateError, monthKeyOf, type MonthKey } from '@/shared/lib/date';
-import { assertCents, MoneyError, sumCents } from '@/shared/lib/money';
+import {
+  allocateCents,
+  assertCents,
+  MoneyError,
+  sumCents,
+} from '@/shared/lib/money';
+
+import {
+  analizarVolatilidadIngresos,
+  type AnalisisVolatilidadIngresos,
+  type ParametrosVolatilidadIngresos,
+} from './incomeVolatilityEngine';
 
 const BPS_CIEN_PORCIENTO = 10_000n;
 const MESES_POR_ANIO = 12n;
 const MAX_MESES_PERIODO = 12;
 const MONTH_KEY_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const QUARTER_KEY_RE = /^(\d{4})-Q([1-4])$/;
+
+/** Clave de trimestre en formato `YYYY-Q1`..`YYYY-Q4`. */
+export type QuarterKey = string;
 
 /** Tasa general de IVA en México (16.00%). */
 export const TASA_IVA_GENERAL_BPS = 1_600;
@@ -299,6 +314,16 @@ function dividirHalfUp(numerador: bigint, denominador: bigint): number {
     throw new MoneyError('El resultado excede el máximo seguro de centavos');
   }
   return resultado;
+}
+
+function dividirSignedHalfUp(numerador: bigint, denominador: bigint): number {
+  if (denominador <= 0n) {
+    throw new MoneyError('El divisor debe ser mayor a cero');
+  }
+  const absNum = numerador < 0n ? -numerador : numerador;
+  const absRes = dividirHalfUp(absNum, denominador);
+  if (absRes === 0) return 0;
+  return numerador < 0n ? -absRes : absRes;
 }
 
 function multiplicarSeguro(valor: number, factor: number, etiqueta: string): number {
@@ -1113,6 +1138,1261 @@ export function estimarProvisionFiscal(
   };
 }
 
+export type TipoSubcuentaFiscal =
+  | 'isr'
+  | 'iva'
+  | 'contingencia'
+  | 'personalizada';
+
+export interface SubcuentaReservaFiscalInput {
+  readonly id: string;
+  readonly nombre: string;
+  /** Participación objetivo sobre la reserva total requerida en `bps` (deben sumar `10_000`). */
+  readonly pesoBps: number;
+  readonly saldoPrevioCents?: number | undefined;
+}
+
+export interface ParametrosAsignacionSubcuentasFiscal
+  extends ParametrosEstimacionProvisionFiscal {
+  /** Saldo ya apartado en la subcuenta de ISR al inicio del periodo. Por defecto `0`. */
+  readonly saldoPrevioIsrCents?: number | undefined;
+  /** Saldo ya apartado en la subcuenta de IVA al inicio del periodo. Por defecto `0`. */
+  readonly saldoPrevioIvaCents?: number | undefined;
+  /** Saldo ya apartado en la subcuenta de contingencia fiscal. Por defecto `0`. */
+  readonly saldoPrevioContingenciaCents?: number | undefined;
+  /**
+   * Margen adicional sobre el ISR causado para amortiguar ajustes anuales/trimestrales
+   * en `bps` (`0..10_000`). Por defecto `0`.
+   */
+  readonly margenContingenciaBps?: number | undefined;
+  /**
+   * Si `true` (por defecto), descuenta los saldos previos de cada subcuenta antes de
+   * calcular el monto a retener de los nuevos depósitos.
+   */
+  readonly aplicarSaldoPrevioComoCobertura?: boolean | undefined;
+  /**
+   * Subcuentas personalizadas que reemplazan el esquema por defecto (`isr`, `iva`,
+   * `contingencia`) manteniendo conservación exacta de centavos vía `allocateCents`.
+   */
+  readonly subcuentasPersonalizadas?: readonly SubcuentaReservaFiscalInput[] | undefined;
+}
+
+export interface ApartadoDepositoFiscal {
+  readonly depositoIndice: number;
+  readonly id: string | undefined;
+  readonly fuente: string;
+  readonly occurredAt: string | undefined;
+  readonly flujoEfectivoRecibidoCents: number;
+  readonly apartadoIsrCents: number;
+  readonly apartadoIvaCents: number;
+  readonly apartadoContingenciaCents: number;
+  readonly apartadoTotalCents: number;
+  readonly netoLibreDepositoCents: number;
+  readonly tasaApartadoEfectivaBps: number;
+  readonly apartadoPorSubcuentaCents: Readonly<Record<string, number>>;
+}
+
+export interface DistribucionSubcuentaFiscal {
+  readonly id: string;
+  readonly nombre: string;
+  readonly tipo: TipoSubcuentaFiscal;
+  readonly objetivoRequeridoCents: number;
+  readonly saldoPrevioCents: number;
+  readonly transferenciaRequeridaCents: number;
+  readonly montoTransferidoCents: number;
+  readonly faltantePorLiquidezCents: number;
+  readonly saldoFinalCents: number;
+  readonly excedentePrevioCents: number;
+  readonly participacionSobreTransferenciaBps: number;
+}
+
+export interface ResultadoAsignacionSubcuentasFiscal {
+  readonly provision: ResultadoProvisionFiscal;
+  readonly reservaObjetivoTotalCents: number;
+  readonly saldoPrevioTotalCents: number;
+  readonly transferenciaRequeridaTotalCents: number;
+  readonly totalApartadoAsignadoCents: number;
+  readonly deficitLiquidezApartadoCents: number;
+  readonly totalNetoLibreDepositosCents: number;
+  readonly excedentePrevioSubcuentasCents: number;
+  readonly asignacionPorDeposito: readonly ApartadoDepositoFiscal[];
+  readonly distribucionSubcuentas: readonly DistribucionSubcuentaFiscal[];
+  readonly invarianteConservacionCentavosValido: boolean;
+}
+
+export interface PagoProvisionalMensualInput {
+  readonly mes: MonthKey;
+  readonly isrPagadoCents: number;
+  readonly ivaPagadoCents?: number | undefined;
+}
+
+export type EstadoAjusteTrimestral =
+  | 'al_corriente'
+  | 'faltante_por_enterar'
+  | 'saldo_a_favor';
+
+export interface ParametrosConciliacionTrimestral {
+  readonly ingresos: readonly IngresoFiscalInput[];
+  readonly regimen: RegimenFiscalIngreso;
+  /** Trimestre calendario `YYYY-Q1`..`YYYY-Q4`. Mutuamente excluyente con `meses`. */
+  readonly trimestre?: QuarterKey | undefined;
+  /** Lista explícita de meses locales `YYYY-MM` a conciliar (`1..12`). */
+  readonly meses?: readonly MonthKey[] | undefined;
+  /** Pagos provisionales enterados por mes. Mutuamente excluyente con totales directos. */
+  readonly pagosProvisionales?: readonly PagoProvisionalMensualInput[] | undefined;
+  /** Total de pagos provisionales de ISR enterados en el trimestre. */
+  readonly isrProvisionalPagadoTotalCents?: number | undefined;
+  /** Total de pagos provisionales de IVA enterados en el trimestre. */
+  readonly ivaProvisionalPagadoTotalCents?: number | undefined;
+  /** Total de deducciones autorizadas del trimestre (para regímenes que deducen). */
+  readonly deduccionesAutorizadasTrimestreCents?: number | undefined;
+  /** Total de IVA acreditable del trimestre. */
+  readonly ivaAcreditableTrimestreCents?: number | undefined;
+  /** Deducciones autorizadas por mes (`YYYY-MM`). Se suman si se omite el total trimestral. */
+  readonly deduccionesPorMes?: Readonly<Record<MonthKey, number>> | undefined;
+  /** IVA acreditable por mes (`YYYY-MM`). Se suman si se omite el total trimestral. */
+  readonly ivaAcreditablePorMes?: Readonly<Record<MonthKey, number>> | undefined;
+  /** Saldo acumulado en la subcuenta de reserva fiscal para cubrir el ajuste. */
+  readonly reservaActualSubcuentaCents?: number | undefined;
+  readonly modoMontoDefault?: ModoMontoIngresoFiscal | undefined;
+  readonly tasaIvaDefaultBps?: number | undefined;
+  readonly aplicaRetencionPersonaMoralDefault?: boolean | undefined;
+  readonly tasaRetencionIsrDefaultBps?: number | undefined;
+  readonly tasaRetencionIvaSobreIvaDefaultBps?: number | undefined;
+  readonly tasaIsrFijaBps?: number | undefined;
+  readonly tablaResico?: readonly TramoResico[] | undefined;
+  readonly tablaProgresiva?: readonly TramoIsrProgresivo[] | undefined;
+}
+
+export interface DetalleMesAjusteTrimestral {
+  readonly mes: MonthKey;
+  readonly ingresoSubtotalCents: number;
+  readonly ivaTrasladadoCents: number;
+  readonly isrNetoEstimadoMesCents: number;
+  readonly ivaNetoEstimadoMesCents: number;
+  readonly isrProvisionalPagadoCents: number;
+  readonly ivaProvisionalPagadoCents: number;
+  readonly deltaIsrMesCents: number;
+  readonly deltaIvaMesCents: number;
+}
+
+export interface ResultadoAjusteTrimestralFiscal {
+  readonly trimestre: QuarterKey | null;
+  readonly mesesEvaluados: readonly MonthKey[];
+  readonly mesesPeriodo: number;
+  readonly estadoAjuste: EstadoAjusteTrimestral;
+  readonly provisionConsolidada: ResultadoProvisionFiscal;
+  readonly isrNetoObligacionTrimestralCents: number;
+  readonly ivaNetoObligacionTrimestralCents: number;
+  readonly obligacionNetaTotalTrimestralCents: number;
+  readonly isrProvisionalPagadoCents: number;
+  readonly ivaProvisionalPagadoCents: number;
+  readonly totalProvisionalPagadoCents: number;
+  /** Positivo = falta por pagar al SAT; negativo = saldo a favor por exceso pagado. */
+  readonly deltaIsrTrimestralCents: number;
+  /** Positivo = IVA pendiente de enterar; negativo = saldo a favor de IVA. */
+  readonly deltaIvaTrimestralCents: number;
+  /** Suma firmada (`deltaIsrTrimestralCents + deltaIvaTrimestralCents`). */
+  readonly deltaTotalTrimestralCents: number;
+  readonly faltantePorPagarCents: number;
+  readonly saldoAFavorCents: number;
+  readonly reservaActualSubcuentaCents: number;
+  readonly brechaSubcuentaCents: number;
+  readonly excedenteLiberableSubcuentaCents: number;
+  readonly desviacionProvisionalBps: number;
+  readonly detalleMensual: readonly DetalleMesAjusteTrimestral[];
+}
+
+export interface ParametrosIntegracionFiscalVolatilidad {
+  /** Análisis precalculado por `analizarVolatilidadIngresos`. Mutuamente excluyente con `parametrosVolatilidad`. */
+  readonly analisisVolatilidad?: AnalisisVolatilidadIngresos | undefined;
+  /** Parámetros para invocar `IncomeVolatilityEngine` directamente. */
+  readonly parametrosVolatilidad?: ParametrosVolatilidadIngresos | undefined;
+  readonly regimen: RegimenFiscalIngreso;
+  readonly modoMontoDefault?: ModoMontoIngresoFiscal | undefined;
+  readonly tasaIvaDefaultBps?: number | undefined;
+  readonly aplicaRetencionPersonaMoralDefault?: boolean | undefined;
+  readonly tasaRetencionIsrDefaultBps?: number | undefined;
+  readonly tasaRetencionIvaSobreIvaDefaultBps?: number | undefined;
+  readonly tasaIsrFijaBps?: number | undefined;
+  readonly deduccionesMensualesCents?: number | undefined;
+  readonly ivaAcreditableMensualCents?: number | undefined;
+  readonly tablaResico?: readonly TramoResico[] | undefined;
+  readonly tablaProgresiva?: readonly TramoIsrProgresivo[] | undefined;
+  /** Gasto esencial mensual para contrastar excedente real post-impuestos. Por defecto `0`. */
+  readonly gastoEsencialMensualCents?: number | undefined;
+  /** Reserva fiscal actualmente disponible en subcuenta para medir brecha fiscal. Por defecto `0`. */
+  readonly reservaFiscalActualCents?: number | undefined;
+  /** Porcentaje del excedente libre post-impuestos y post-suavizador destinado a metas (`0..10_000`). Por defecto `10_000`. */
+  readonly porcentajeExcedenteLibreAMetasBps?: number | undefined;
+}
+
+export interface ResultadoIntegracionFiscalVolatilidad {
+  readonly analisisVolatilidad: AnalisisVolatilidadIngresos;
+  readonly provisionBaselineMensual: ResultadoProvisionFiscal;
+  readonly provisionConservadoraMensual: ResultadoProvisionFiscal;
+  readonly provisionPicoUnaSigma: ResultadoProvisionFiscal;
+  readonly ingresoBrutoBaselineMensualCents: number;
+  readonly ingresoNetoBaselineMensualCents: number;
+  readonly ingresoBrutoConservadorMensualCents: number;
+  readonly ingresoNetoConservadorMensualCents: number;
+  readonly provisionFiscalBaselineMensualCents: number;
+  readonly provisionFiscalConservadoraMensualCents: number;
+  /** Incremento de ISR causado cuando un mes alcanza `baseline + 1 sigma`. */
+  readonly impactoFiscalPicoUnaSigmaCents: number;
+  /** Sobrecosto no lineal de ISR por salto de tramo ante volatilidad `+1 sigma`. */
+  readonly sobrecostoEscalonVolatilidadCents: number;
+  /** Provisión base mensual más reserva preventiva de salto de tramo por volatilidad. */
+  readonly colchonFiscalRecomendadoCents: number;
+  readonly reservaFiscalActualCents: number;
+  readonly brechaColchonFiscalCents: number;
+  readonly gastoEsencialMensualCents: number;
+  readonly excedenteBrutoSinImpuestosCents: number;
+  readonly excedenteNetoPostImpuestosCents: number;
+  /** Excedente ficticio que habría asumido el presupuesto si ignorara impuestos. */
+  readonly sobreestimacionExcedenteSinImpuestosCents: number;
+  readonly deficitBaselinePostImpuestosCents: number;
+  readonly excedenteConservadorPostImpuestosCents: number;
+  readonly aporteSuavizadorOriginalVolatilidadCents: number;
+  readonly aporteSuavizadorViablePostImpuestosCents: number;
+  readonly excedenteLibreFinalCents: number;
+  readonly montoSugeridoMetasCents: number;
+  readonly montoSugeridoLiquidezLibreCents: number;
+  readonly presupuestoMensualSeguroPostImpuestosCents: number;
+  readonly coberturaEsencialConservadoraPostImpuestosBps: number;
+  readonly alertaRiesgoSustentoPostImpuestos: boolean;
+}
+
+function repartirConTopePorCapacidad(
+  totalARepartirCents: number,
+  capacidades: readonly number[],
+  pesos: readonly number[],
+): number[] {
+  const resultado = Array.from({ length: capacidades.length }, () => 0);
+  if (totalARepartirCents <= 0 || capacidades.length === 0) {
+    return resultado;
+  }
+
+  let restante = totalARepartirCents;
+  while (restante > 0) {
+    const capRestante = capacidades.map((cap, idx) =>
+      Math.max(0, cap - (resultado[idx] ?? 0)),
+    );
+    const sumaCapRestante = sumCents(capRestante);
+    if (sumaCapRestante === 0) break;
+
+    let pesosActivos = capRestante.map((cap, idx) =>
+      cap > 0 ? Math.max(0, pesos[idx] ?? 0) : 0,
+    );
+    let sumaPesos = 0n;
+    for (const p of pesosActivos) sumaPesos += BigInt(p);
+    if (sumaPesos === 0n) {
+      pesosActivos = capRestante;
+    }
+
+    const aRepartirLote = Math.min(restante, sumaCapRestante);
+    const asignacionLote = allocateCents(aRepartirLote, pesosActivos);
+    let excedenteLote = 0;
+
+    for (let i = 0; i < capacidades.length; i += 1) {
+      const cap = capRestante[i] ?? 0;
+      const lote = asignacionLote[i] ?? 0;
+      if (lote <= cap) {
+        resultado[i] = (resultado[i] ?? 0) + lote;
+      } else {
+        resultado[i] = (resultado[i] ?? 0) + cap;
+        excedenteLote += lote - cap;
+      }
+    }
+    restante = excedenteLote;
+  }
+
+  return resultado;
+}
+
+function validarSubcuentasPersonalizadas(
+  subcuentas: readonly SubcuentaReservaFiscalInput[],
+): void {
+  if (subcuentas.length === 0) {
+    throw new MoneyError('Se requiere al menos una subcuenta fiscal personalizada');
+  }
+  const ids = new Set<string>();
+  let sumaPesos = 0;
+
+  for (const sub of subcuentas) {
+    const idLimpio = sub.id.trim();
+    const nombreLimpio = sub.nombre.trim();
+    if (idLimpio === '' || nombreLimpio === '') {
+      throw new MoneyError(
+        'Cada subcuenta fiscal personalizada requiere id y nombre no vacíos',
+      );
+    }
+    if (ids.has(idLimpio)) {
+      throw new MoneyError(`Subcuenta fiscal duplicada: "${idLimpio}"`);
+    }
+    ids.add(idLimpio);
+    validarTasaBps(sub.pesoBps, `El peso de la subcuenta "${idLimpio}"`);
+    sumaPesos += sub.pesoBps;
+    if (sub.saldoPrevioCents !== undefined) {
+      validarMontoNoNegativo(
+        sub.saldoPrevioCents,
+        `El saldo previo de la subcuenta "${idLimpio}"`,
+      );
+    }
+  }
+
+  if (sumaPesos !== 10_000) {
+    throw new MoneyError(
+      `Los pesos de las subcuentas fiscales deben sumar exactamente 10000 bps (actual: ${sumaPesos})`,
+    );
+  }
+}
+
+/**
+ * Distribuye la provisión fiscal consolidada de múltiples depósitos hacia las
+ * subcuentas de reserva fiscal (ISR, IVA y contingencia, o subcuentas
+ * personalizadas), conservando cada centavo mediante `allocateCents` y
+ * respetando la capacidad líquida de cada depósito.
+ */
+export function asignarReservaFiscalMultiDeposito(
+  params: ParametrosAsignacionSubcuentasFiscal,
+): ResultadoAsignacionSubcuentasFiscal {
+  const {
+    saldoPrevioIsrCents,
+    saldoPrevioIvaCents,
+    saldoPrevioContingenciaCents,
+    margenContingenciaBps = 0,
+    aplicarSaldoPrevioComoCobertura = true,
+    subcuentasPersonalizadas,
+  } = params;
+
+  validarTasaBps(margenContingenciaBps, 'El margen de contingencia fiscal');
+
+  if (subcuentasPersonalizadas !== undefined) {
+    if (
+      saldoPrevioIsrCents !== undefined ||
+      saldoPrevioIvaCents !== undefined ||
+      saldoPrevioContingenciaCents !== undefined
+    ) {
+      throw new MoneyError(
+        'Especifique saldoPrevioCents dentro de subcuentasPersonalizadas o saldos por defecto, no ambos',
+      );
+    }
+    validarSubcuentasPersonalizadas(subcuentasPersonalizadas);
+  } else {
+    validarMontoNoNegativo(saldoPrevioIsrCents ?? 0, 'El saldo previo de ISR');
+    validarMontoNoNegativo(saldoPrevioIvaCents ?? 0, 'El saldo previo de IVA');
+    validarMontoNoNegativo(
+      saldoPrevioContingenciaCents ?? 0,
+      'El saldo previo de contingencia',
+    );
+  }
+
+  const provision = estimarProvisionFiscal(params);
+  const contingenciaObjetivoCents =
+    margenContingenciaBps === 0 || provision.isrCausadoCents === 0
+      ? 0
+      : dividirHalfUp(
+          BigInt(provision.isrCausadoCents) * BigInt(margenContingenciaBps),
+          BPS_CIEN_PORCIENTO,
+        );
+
+  const reservaObjetivoTotalCents = sumCents([
+    provision.isrNetoPorPagarCents,
+    provision.ivaNetoPorPagarCents,
+    contingenciaObjetivoCents,
+  ]);
+
+  interface MetaSubcuentaInterna {
+    readonly id: string;
+    readonly nombre: string;
+    readonly tipo: TipoSubcuentaFiscal;
+    readonly objetivo: number;
+    readonly saldoPrevio: number;
+    readonly requerido: number;
+    readonly excedentePrevio: number;
+  }
+
+  const metasSubcuentas: MetaSubcuentaInterna[] = [];
+
+  if (subcuentasPersonalizadas !== undefined) {
+    const objetivos =
+      reservaObjetivoTotalCents === 0
+        ? subcuentasPersonalizadas.map(() => 0)
+        : allocateCents(
+            reservaObjetivoTotalCents,
+            subcuentasPersonalizadas.map((s) => s.pesoBps),
+          );
+
+    subcuentasPersonalizadas.forEach((sub, idx) => {
+      const objetivo = objetivos[idx] ?? 0;
+      const saldoPrevio = sub.saldoPrevioCents ?? 0;
+      const requerido = aplicarSaldoPrevioComoCobertura
+        ? Math.max(0, objetivo - saldoPrevio)
+        : objetivo;
+      const excedentePrevio = Math.max(0, saldoPrevio - objetivo);
+      metasSubcuentas.push({
+        id: sub.id.trim(),
+        nombre: sub.nombre.trim(),
+        tipo: 'personalizada',
+        objetivo,
+        saldoPrevio,
+        requerido,
+        excedentePrevio,
+      });
+    });
+  } else {
+    const definiciones: readonly {
+      readonly id: string;
+      readonly nombre: string;
+      readonly tipo: TipoSubcuentaFiscal;
+      readonly objetivo: number;
+      readonly saldoPrevio: number;
+    }[] = [
+      {
+        id: 'subcuenta-isr',
+        nombre: 'Reserva ISR',
+        tipo: 'isr',
+        objetivo: provision.isrNetoPorPagarCents,
+        saldoPrevio: saldoPrevioIsrCents ?? 0,
+      },
+      {
+        id: 'subcuenta-iva',
+        nombre: 'Reserva IVA',
+        tipo: 'iva',
+        objetivo: provision.ivaNetoPorPagarCents,
+        saldoPrevio: saldoPrevioIvaCents ?? 0,
+      },
+      {
+        id: 'subcuenta-contingencia',
+        nombre: 'Contingencia ajuste fiscal',
+        tipo: 'contingencia',
+        objetivo: contingenciaObjetivoCents,
+        saldoPrevio: saldoPrevioContingenciaCents ?? 0,
+      },
+    ];
+
+    for (const def of definiciones) {
+      const requerido = aplicarSaldoPrevioComoCobertura
+        ? Math.max(0, def.objetivo - def.saldoPrevio)
+        : def.objetivo;
+      const excedentePrevio = Math.max(0, def.saldoPrevio - def.objetivo);
+      metasSubcuentas.push({
+        ...def,
+        requerido,
+        excedentePrevio,
+      });
+    }
+  }
+
+  const saldoPrevioTotalCents = sumCents(metasSubcuentas.map((m) => m.saldoPrevio));
+  const transferenciaRequeridaTotalCents = sumCents(
+    metasSubcuentas.map((m) => m.requerido),
+  );
+  const excedentePrevioSubcuentasCents = sumCents(
+    metasSubcuentas.map((m) => m.excedentePrevio),
+  );
+
+  const totalDisponibleEnDepositos = provision.flujoEfectivoRecibidoCents;
+  const totalApartadoAsignadoCents = Math.min(
+    transferenciaRequeridaTotalCents,
+    totalDisponibleEnDepositos,
+  );
+  const deficitLiquidezApartadoCents =
+    transferenciaRequeridaTotalCents - totalApartadoAsignadoCents;
+
+  const montosTransferidosSubcuentas =
+    totalApartadoAsignadoCents === 0
+      ? metasSubcuentas.map(() => 0)
+      : totalApartadoAsignadoCents === transferenciaRequeridaTotalCents
+        ? metasSubcuentas.map((m) => m.requerido)
+        : allocateCents(
+            totalApartadoAsignadoCents,
+            metasSubcuentas.map((m) => m.requerido),
+          );
+
+  const distribucionSubcuentas: DistribucionSubcuentaFiscal[] = metasSubcuentas.map(
+    (meta, idx) => {
+      const montoTransferidoCents = montosTransferidosSubcuentas[idx] ?? 0;
+      const faltantePorLiquidezCents = meta.requerido - montoTransferidoCents;
+      const participacionSobreTransferenciaBps =
+        totalApartadoAsignadoCents === 0
+          ? 0
+          : dividirHalfUp(
+              BigInt(montoTransferidoCents) * BPS_CIEN_PORCIENTO,
+              BigInt(totalApartadoAsignadoCents),
+            );
+      return {
+        id: meta.id,
+        nombre: meta.nombre,
+        tipo: meta.tipo,
+        objetivoRequeridoCents: meta.objetivo,
+        saldoPrevioCents: meta.saldoPrevio,
+        transferenciaRequeridaCents: meta.requerido,
+        montoTransferidoCents,
+        faltantePorLiquidezCents,
+        saldoFinalCents: meta.saldoPrevio + montoTransferidoCents,
+        excedentePrevioCents: meta.excedentePrevio,
+        participacionSobreTransferenciaBps,
+      };
+    },
+  );
+
+  const depositos = provision.ingresosEvaluados;
+  const capacidadesDepositos = depositos.map(
+    (d) => d.desglose.flujoEfectivoRecibidoCents,
+  );
+
+  let asignacionPorDeposito: ApartadoDepositoFiscal[] = [];
+
+  if (subcuentasPersonalizadas !== undefined) {
+    const pesosDepositos = depositos.map(
+      (d) =>
+        (d.exentoIsr ? 0 : d.desglose.subtotalCents) +
+        Math.max(0, d.desglose.ivaTrasladadoCents - d.desglose.retencionIvaCents),
+    );
+    const apartadosTotalesPorDep = repartirConTopePorCapacidad(
+      totalApartadoAsignadoCents,
+      capacidadesDepositos,
+      pesosDepositos,
+    );
+
+    const mapaRegistros: Record<string, number>[] = depositos.map(() => ({}));
+    const capacidadesSub = [...apartadosTotalesPorDep];
+
+    distribucionSubcuentas.forEach((sub) => {
+      const loteSub = repartirConTopePorCapacidad(
+        sub.montoTransferidoCents,
+        capacidadesSub,
+        capacidadesSub,
+      );
+      loteSub.forEach((monto, depIdx) => {
+        mapaRegistros[depIdx]![sub.id] = monto;
+        capacidadesSub[depIdx] = (capacidadesSub[depIdx] ?? 0) - monto;
+      });
+    });
+
+    asignacionPorDeposito = depositos.map((dep, idx) => {
+      const flujo = dep.desglose.flujoEfectivoRecibidoCents;
+      const apartadoTotalCents = apartadosTotalesPorDep[idx] ?? 0;
+      const netoLibreDepositoCents = flujo - apartadoTotalCents;
+      const tasaApartadoEfectivaBps =
+        flujo === 0
+          ? 0
+          : dividirHalfUp(
+              BigInt(apartadoTotalCents) * BPS_CIEN_PORCIENTO,
+              BigInt(flujo),
+            );
+      return {
+        depositoIndice: idx,
+        id: dep.id,
+        fuente: dep.fuente,
+        occurredAt: dep.occurredAt,
+        flujoEfectivoRecibidoCents: flujo,
+        apartadoIsrCents: 0,
+        apartadoIvaCents: 0,
+        apartadoContingenciaCents: 0,
+        apartadoTotalCents,
+        netoLibreDepositoCents,
+        tasaApartadoEfectivaBps,
+        apartadoPorSubcuentaCents: mapaRegistros[idx] ?? {},
+      };
+    });
+  } else {
+    const transIsr = montosTransferidosSubcuentas[0] ?? 0;
+    const transIva = montosTransferidosSubcuentas[1] ?? 0;
+    const transContingencia = montosTransferidosSubcuentas[2] ?? 0;
+
+    // 1. IVA por depósito ponderado por IVA neto no retenido
+    const pesosIva = depositos.map((d) =>
+      Math.max(0, d.desglose.ivaTrasladadoCents - d.desglose.retencionIvaCents),
+    );
+    const apartadosIva = repartirConTopePorCapacidad(
+      transIva,
+      capacidadesDepositos,
+      pesosIva,
+    );
+
+    // 2. ISR por depósito ponderado por exposición de ISR no cubierta por retenciones
+    const capTrasIva = capacidadesDepositos.map(
+      (cap, idx) => cap - (apartadosIva[idx] ?? 0),
+    );
+    const pesosIsr = depositos.map((d) => {
+      if (d.exentoIsr || provision.ingresoGravableIsrBrutoCents === 0) return 0;
+      const isrProporcional = dividirHalfUp(
+        BigInt(provision.isrCausadoCents) * BigInt(d.desglose.subtotalCents),
+        BigInt(provision.ingresoGravableIsrBrutoCents),
+      );
+      return Math.max(0, isrProporcional - d.desglose.retencionIsrCents);
+    });
+    const apartadosIsr = repartirConTopePorCapacidad(transIsr, capTrasIva, pesosIsr);
+
+    // 3. Contingencia sobre capacidad remanente de cada depósito
+    const capTrasIsr = capTrasIva.map(
+      (cap, idx) => cap - (apartadosIsr[idx] ?? 0),
+    );
+    const pesosContingencia = depositos.map((d, idx) =>
+      d.exentoIsr ? 0 : Math.min(capTrasIsr[idx] ?? 0, d.desglose.subtotalCents),
+    );
+    const apartadosContingencia = repartirConTopePorCapacidad(
+      transContingencia,
+      capTrasIsr,
+      pesosContingencia,
+    );
+
+    asignacionPorDeposito = depositos.map((dep, idx) => {
+      const flujo = dep.desglose.flujoEfectivoRecibidoCents;
+      const apartadoIsrCents = apartadosIsr[idx] ?? 0;
+      const apartadoIvaCents = apartadosIva[idx] ?? 0;
+      const apartadoContingenciaCents = apartadosContingencia[idx] ?? 0;
+      const apartadoTotalCents =
+        apartadoIsrCents + apartadoIvaCents + apartadoContingenciaCents;
+      const netoLibreDepositoCents = flujo - apartadoTotalCents;
+      const tasaApartadoEfectivaBps =
+        flujo === 0
+          ? 0
+          : dividirHalfUp(
+              BigInt(apartadoTotalCents) * BPS_CIEN_PORCIENTO,
+              BigInt(flujo),
+            );
+      return {
+        depositoIndice: idx,
+        id: dep.id,
+        fuente: dep.fuente,
+        occurredAt: dep.occurredAt,
+        flujoEfectivoRecibidoCents: flujo,
+        apartadoIsrCents,
+        apartadoIvaCents,
+        apartadoContingenciaCents,
+        apartadoTotalCents,
+        netoLibreDepositoCents,
+        tasaApartadoEfectivaBps,
+        apartadoPorSubcuentaCents: {
+          'subcuenta-isr': apartadoIsrCents,
+          'subcuenta-iva': apartadoIvaCents,
+          'subcuenta-contingencia': apartadoContingenciaCents,
+        },
+      };
+    });
+  }
+
+  const sumaApartadoDepositos = sumCents(
+    asignacionPorDeposito.map((d) => d.apartadoTotalCents),
+  );
+  const sumaTransferidoSubcuentas = sumCents(
+    distribucionSubcuentas.map((s) => s.montoTransferidoCents),
+  );
+  const totalNetoLibreDepositosCents = sumCents(
+    asignacionPorDeposito.map((d) => d.netoLibreDepositoCents),
+  );
+
+  const invarianteConservacionCentavosValido =
+    sumaApartadoDepositos === totalApartadoAsignadoCents &&
+    sumaTransferidoSubcuentas === totalApartadoAsignadoCents &&
+    totalNetoLibreDepositosCents + sumaApartadoDepositos ===
+      provision.flujoEfectivoRecibidoCents;
+
+  return {
+    provision,
+    reservaObjetivoTotalCents,
+    saldoPrevioTotalCents,
+    transferenciaRequeridaTotalCents,
+    totalApartadoAsignadoCents,
+    deficitLiquidezApartadoCents,
+    totalNetoLibreDepositosCents,
+    excedentePrevioSubcuentasCents,
+    asignacionPorDeposito,
+    distribucionSubcuentas,
+    invarianteConservacionCentavosValido,
+  };
+}
+
+function mesesDeTrimestre(trimestre: QuarterKey): readonly MonthKey[] {
+  const match = QUARTER_KEY_RE.exec(trimestre);
+  if (!match) {
+    throw new DateError(
+      `Trimestre inválido (se esperaba YYYY-Q1..Q4), se recibió: "${trimestre}"`,
+    );
+  }
+  const anio = match[1]!;
+  const q = Number(match[2]!);
+  const primerMes = (q - 1) * 3 + 1;
+  return [0, 1, 2].map(
+    (offset) => `${anio}-${String(primerMes + offset).padStart(2, '0')}`,
+  );
+}
+
+/**
+ * Concilia la obligación fiscal acumulada de un trimestre (o conjunto de meses)
+ * frente a los pagos provisionales ya enterados y el saldo reservado en
+ * subcuenta, calculando el delta exacto por pagar o saldo a favor.
+ */
+export function conciliarAjusteTrimestralFiscal(
+  params: ParametrosConciliacionTrimestral,
+): ResultadoAjusteTrimestralFiscal {
+  const {
+    ingresos,
+    regimen,
+    trimestre,
+    meses,
+    pagosProvisionales,
+    isrProvisionalPagadoTotalCents,
+    ivaProvisionalPagadoTotalCents,
+    deduccionesAutorizadasTrimestreCents,
+    ivaAcreditableTrimestreCents,
+    deduccionesPorMes,
+    ivaAcreditablePorMes,
+    reservaActualSubcuentaCents = 0,
+    modoMontoDefault = 'bruto_con_iva',
+    tasaIvaDefaultBps = 0,
+    aplicaRetencionPersonaMoralDefault = false,
+    tasaRetencionIsrDefaultBps,
+    tasaRetencionIvaSobreIvaDefaultBps,
+    tasaIsrFijaBps,
+    tablaResico,
+    tablaProgresiva,
+  } = params;
+
+  validarMontoNoNegativo(
+    reservaActualSubcuentaCents,
+    'La reserva actual en subcuenta',
+  );
+
+  if (trimestre !== undefined && meses !== undefined) {
+    throw new DateError('Especifique trimestre o meses, no ambos simultáneamente');
+  }
+
+  if (
+    pagosProvisionales !== undefined &&
+    (isrProvisionalPagadoTotalCents !== undefined ||
+      ivaProvisionalPagadoTotalCents !== undefined)
+  ) {
+    throw new MoneyError(
+      'Especifique pagosProvisionales por mes o totales directos, no ambos simultáneamente',
+    );
+  }
+  if (
+    deduccionesAutorizadasTrimestreCents !== undefined &&
+    deduccionesPorMes !== undefined
+  ) {
+    throw new MoneyError(
+      'Especifique deduccionesAutorizadasTrimestreCents o deduccionesPorMes, no ambos',
+    );
+  }
+  if (
+    ivaAcreditableTrimestreCents !== undefined &&
+    ivaAcreditablePorMes !== undefined
+  ) {
+    throw new MoneyError(
+      'Especifique ivaAcreditableTrimestreCents o ivaAcreditablePorMes, no ambos',
+    );
+  }
+
+  let mesesEvaluados: MonthKey[];
+  if (trimestre !== undefined) {
+    mesesEvaluados = [...mesesDeTrimestre(trimestre)];
+  } else if (meses !== undefined) {
+    if (meses.length === 0 || meses.length > MAX_MESES_PERIODO) {
+      throw new DateError(
+        `La lista de meses debe contener entre 1 y ${MAX_MESES_PERIODO} meses`,
+      );
+    }
+    const unicos = new Set<MonthKey>();
+    for (const m of meses) {
+      validarMonthKey(m);
+      if (unicos.has(m)) {
+        throw new DateError(`Mes duplicado en conciliación trimestral: "${m}"`);
+      }
+      unicos.add(m);
+    }
+    mesesEvaluados = [...unicos].sort((a, b) => a.localeCompare(b));
+  } else {
+    const unicos = new Set<MonthKey>();
+    for (const item of ingresos) {
+      if (item.deletedAt) continue;
+      if (item.occurredAt === undefined) {
+        throw new DateError(
+          'Cada ingreso requiere occurredAt con offset explícito al conciliar sin meses explícitos',
+        );
+      }
+      unicos.add(monthKeyOf(item.occurredAt));
+    }
+    mesesEvaluados = [...unicos].sort((a, b) => a.localeCompare(b));
+    if (mesesEvaluados.length > MAX_MESES_PERIODO) {
+      throw new DateError(
+        `La conciliación soporta hasta ${MAX_MESES_PERIODO} meses por periodo`,
+      );
+    }
+  }
+
+  const mesesPeriodo =
+    trimestre !== undefined
+      ? 3
+      : mesesEvaluados.length > 0
+        ? mesesEvaluados.length
+        : 3;
+  const setMesesEvaluados = new Set(mesesEvaluados);
+
+  const ingresosFiltrados: IngresoFiscalInput[] = [];
+  for (const item of ingresos) {
+    if (item.deletedAt) continue;
+    if (item.occurredAt === undefined) {
+      throw new DateError(
+        'Cada ingreso activo requiere occurredAt con offset explícito en conciliación trimestral',
+      );
+    }
+    const mesItem = monthKeyOf(item.occurredAt);
+    if (setMesesEvaluados.size === 0 || setMesesEvaluados.has(mesItem)) {
+      ingresosFiltrados.push(item);
+    }
+  }
+
+  const deduccionMapa = new Map<MonthKey, number>();
+  if (deduccionesPorMes !== undefined) {
+    for (const [m, monto] of Object.entries(deduccionesPorMes)) {
+      validarMonthKey(m);
+      if (setMesesEvaluados.size > 0 && !setMesesEvaluados.has(m)) {
+        throw new DateError(
+          `El mes "${m}" de deduccionesPorMes no pertenece al periodo conciliado`,
+        );
+      }
+      validarMontoNoNegativo(monto, `Las deducciones de ${m}`);
+      deduccionMapa.set(m, monto);
+    }
+  }
+
+  const ivaAcredMapa = new Map<MonthKey, number>();
+  if (ivaAcreditablePorMes !== undefined) {
+    for (const [m, monto] of Object.entries(ivaAcreditablePorMes)) {
+      validarMonthKey(m);
+      if (setMesesEvaluados.size > 0 && !setMesesEvaluados.has(m)) {
+        throw new DateError(
+          `El mes "${m}" de ivaAcreditablePorMes no pertenece al periodo conciliado`,
+        );
+      }
+      validarMontoNoNegativo(monto, `El IVA acreditable de ${m}`);
+      ivaAcredMapa.set(m, monto);
+    }
+  }
+
+  const deduccionesTotales =
+    deduccionesAutorizadasTrimestreCents !== undefined
+      ? deduccionesAutorizadasTrimestreCents
+      : sumCents([...deduccionMapa.values()]);
+  const ivaAcreditableTotal =
+    ivaAcreditableTrimestreCents !== undefined
+      ? ivaAcreditableTrimestreCents
+      : sumCents([...ivaAcredMapa.values()]);
+
+  validarMontoNoNegativo(
+    deduccionesTotales,
+    'Las deducciones autorizadas del trimestre',
+  );
+  validarMontoNoNegativo(
+    ivaAcreditableTotal,
+    'El IVA acreditable del trimestre',
+  );
+
+  const pagosPorMes = new Map<MonthKey, { isr: number; iva: number }>();
+  if (pagosProvisionales !== undefined) {
+    for (const pago of pagosProvisionales) {
+      validarMonthKey(pago.mes);
+      if (setMesesEvaluados.size > 0 && !setMesesEvaluados.has(pago.mes)) {
+        throw new DateError(
+          `El pago provisional del mes "${pago.mes}" no pertenece al periodo conciliado`,
+        );
+      }
+      validarMontoNoNegativo(
+        pago.isrPagadoCents,
+        `El ISR provisional pagado en ${pago.mes}`,
+      );
+      const ivaPagado = pago.ivaPagadoCents ?? 0;
+      validarMontoNoNegativo(
+        ivaPagado,
+        `El IVA provisional pagado en ${pago.mes}`,
+      );
+      const previo = pagosPorMes.get(pago.mes) ?? { isr: 0, iva: 0 };
+      pagosPorMes.set(pago.mes, {
+        isr: sumCents([previo.isr, pago.isrPagadoCents]),
+        iva: sumCents([previo.iva, ivaPagado]),
+      });
+    }
+  }
+
+  const isrPagadoDirecto = isrProvisionalPagadoTotalCents ?? 0;
+  const ivaPagadoDirecto = ivaProvisionalPagadoTotalCents ?? 0;
+  validarMontoNoNegativo(isrPagadoDirecto, 'El ISR provisional pagado total');
+  validarMontoNoNegativo(ivaPagadoDirecto, 'El IVA provisional pagado total');
+
+  const isrProvisionalPagadoCents =
+    pagosProvisionales !== undefined
+      ? sumCents([...pagosPorMes.values()].map((p) => p.isr))
+      : isrPagadoDirecto;
+  const ivaProvisionalPagadoCents =
+    pagosProvisionales !== undefined
+      ? sumCents([...pagosPorMes.values()].map((p) => p.iva))
+      : ivaPagadoDirecto;
+  const totalProvisionalPagadoCents = sumCents([
+    isrProvisionalPagadoCents,
+    ivaProvisionalPagadoCents,
+  ]);
+
+  const provisionConsolidada = estimarProvisionFiscal({
+    ingresos: ingresosFiltrados,
+    regimen,
+    mesesPeriodo,
+    modoMontoDefault,
+    tasaIvaDefaultBps,
+    aplicaRetencionPersonaMoralDefault,
+    ...(tasaRetencionIsrDefaultBps !== undefined
+      ? { tasaRetencionIsrDefaultBps }
+      : {}),
+    ...(tasaRetencionIvaSobreIvaDefaultBps !== undefined
+      ? { tasaRetencionIvaSobreIvaDefaultBps }
+      : {}),
+    ...(tasaIsrFijaBps !== undefined ? { tasaIsrFijaBps } : {}),
+    deduccionesAutorizadasCents: deduccionesTotales,
+    ivaAcreditableCents: ivaAcreditableTotal,
+    ...(tablaResico !== undefined ? { tablaResico } : {}),
+    ...(tablaProgresiva !== undefined ? { tablaProgresiva } : {}),
+  });
+
+  const isrNetoObligacionTrimestralCents =
+    provisionConsolidada.isrNetoPorPagarCents;
+  const ivaNetoObligacionTrimestralCents =
+    provisionConsolidada.ivaNetoPorPagarCents;
+  const obligacionNetaTotalTrimestralCents =
+    provisionConsolidada.provisionTotalPorPagarCents;
+
+  const deltaIsrTrimestralCents =
+    isrNetoObligacionTrimestralCents - isrProvisionalPagadoCents;
+  const deltaIvaTrimestralCents =
+    ivaNetoObligacionTrimestralCents - ivaProvisionalPagadoCents;
+  const deltaTotalTrimestralCents =
+    deltaIsrTrimestralCents + deltaIvaTrimestralCents;
+
+  const faltantePorPagarCents = Math.max(0, deltaTotalTrimestralCents);
+  const saldoAFavorCents = Math.max(0, -deltaTotalTrimestralCents);
+
+  const estadoAjuste: EstadoAjusteTrimestral =
+    deltaTotalTrimestralCents === 0
+      ? 'al_corriente'
+      : deltaTotalTrimestralCents > 0
+        ? 'faltante_por_enterar'
+        : 'saldo_a_favor';
+
+  const brechaSubcuentaCents = Math.max(
+    0,
+    faltantePorPagarCents - reservaActualSubcuentaCents,
+  );
+  const excedenteLiberableSubcuentaCents = Math.max(
+    0,
+    reservaActualSubcuentaCents - faltantePorPagarCents,
+  );
+
+  const desviacionProvisionalBps =
+    obligacionNetaTotalTrimestralCents === 0
+      ? 0
+      : dividirSignedHalfUp(
+          BigInt(deltaTotalTrimestralCents) * BPS_CIEN_PORCIENTO,
+          BigInt(obligacionNetaTotalTrimestralCents),
+        );
+
+  const detalleMensual: DetalleMesAjusteTrimestral[] = mesesEvaluados.map((m) => {
+    const provMes = estimarProvisionFiscal({
+      ingresos: ingresosFiltrados,
+      regimen,
+      mes: m,
+      mesesPeriodo: 1,
+      modoMontoDefault,
+      tasaIvaDefaultBps,
+      aplicaRetencionPersonaMoralDefault,
+      ...(tasaRetencionIsrDefaultBps !== undefined
+        ? { tasaRetencionIsrDefaultBps }
+        : {}),
+      ...(tasaRetencionIvaSobreIvaDefaultBps !== undefined
+        ? { tasaRetencionIvaSobreIvaDefaultBps }
+        : {}),
+      ...(tasaIsrFijaBps !== undefined ? { tasaIsrFijaBps } : {}),
+      deduccionesAutorizadasCents: deduccionMapa.get(m) ?? 0,
+      ivaAcreditableCents: ivaAcredMapa.get(m) ?? 0,
+      ...(tablaResico !== undefined ? { tablaResico } : {}),
+      ...(tablaProgresiva !== undefined ? { tablaProgresiva } : {}),
+    });
+
+    const pagado = pagosPorMes.get(m) ?? { isr: 0, iva: 0 };
+    return {
+      mes: m,
+      ingresoSubtotalCents: provMes.ingresoSubtotalTotalCents,
+      ivaTrasladadoCents: provMes.ivaTrasladadoTotalCents,
+      isrNetoEstimadoMesCents: provMes.isrNetoPorPagarCents,
+      ivaNetoEstimadoMesCents: provMes.ivaNetoPorPagarCents,
+      isrProvisionalPagadoCents: pagado.isr,
+      ivaProvisionalPagadoCents: pagado.iva,
+      deltaIsrMesCents: provMes.isrNetoPorPagarCents - pagado.isr,
+      deltaIvaMesCents: provMes.ivaNetoPorPagarCents - pagado.iva,
+    };
+  });
+
+  return {
+    trimestre: trimestre ?? null,
+    mesesEvaluados,
+    mesesPeriodo,
+    estadoAjuste,
+    provisionConsolidada,
+    isrNetoObligacionTrimestralCents,
+    ivaNetoObligacionTrimestralCents,
+    obligacionNetaTotalTrimestralCents,
+    isrProvisionalPagadoCents,
+    ivaProvisionalPagadoCents,
+    totalProvisionalPagadoCents,
+    deltaIsrTrimestralCents,
+    deltaIvaTrimestralCents,
+    deltaTotalTrimestralCents,
+    faltantePorPagarCents,
+    saldoAFavorCents,
+    reservaActualSubcuentaCents,
+    brechaSubcuentaCents,
+    excedenteLiberableSubcuentaCents,
+    desviacionProvisionalBps,
+    detalleMensual,
+  };
+}
+
+/**
+ * Integra la provisión fiscal con las métricas de volatilidad y excedente de
+ * `IncomeVolatilityEngine`, recalculando el ingreso neto real (línea base y
+ * conservador), el riesgo no lineal de salto de tramo (`+1 sigma`), la
+ * capacidad real de aporte al colchón suavizador y el excedente libre hacia
+ * metas patrimoniales.
+ */
+export function integrarProvisionFiscalConVolatilidad(
+  params: ParametrosIntegracionFiscalVolatilidad,
+): ResultadoIntegracionFiscalVolatilidad {
+  const {
+    analisisVolatilidad: analisisPrevio,
+    parametrosVolatilidad,
+    regimen,
+    modoMontoDefault = 'bruto_con_iva',
+    tasaIvaDefaultBps = 0,
+    aplicaRetencionPersonaMoralDefault = false,
+    tasaRetencionIsrDefaultBps,
+    tasaRetencionIvaSobreIvaDefaultBps,
+    tasaIsrFijaBps,
+    deduccionesMensualesCents = 0,
+    ivaAcreditableMensualCents = 0,
+    tablaResico,
+    tablaProgresiva,
+    gastoEsencialMensualCents = 0,
+    reservaFiscalActualCents = 0,
+    porcentajeExcedenteLibreAMetasBps = 10_000,
+  } = params;
+
+  if (
+    (analisisPrevio !== undefined && parametrosVolatilidad !== undefined) ||
+    (analisisPrevio === undefined && parametrosVolatilidad === undefined)
+  ) {
+    throw new MoneyError(
+      'Especifique exactamente uno de analisisVolatilidad o parametrosVolatilidad',
+    );
+  }
+
+  validarMontoNoNegativo(
+    deduccionesMensualesCents,
+    'Las deducciones mensuales estimadas',
+  );
+  validarMontoNoNegativo(
+    ivaAcreditableMensualCents,
+    'El IVA acreditable mensual estimado',
+  );
+  validarMontoNoNegativo(
+    gastoEsencialMensualCents,
+    'El gasto esencial mensual',
+  );
+  validarMontoNoNegativo(reservaFiscalActualCents, 'La reserva fiscal actual');
+  validarTasaBps(
+    porcentajeExcedenteLibreAMetasBps,
+    'El porcentaje de excedente libre a metas',
+  );
+
+  const analisisVolatilidad =
+    analisisPrevio ?? analizarVolatilidadIngresos(parametrosVolatilidad!);
+
+  const estimarMensual = (montoCents: number): ResultadoProvisionFiscal =>
+    estimarProvisionFiscal({
+      ingresos: [{ amountCents: montoCents }],
+      regimen,
+      mesesPeriodo: 1,
+      modoMontoDefault,
+      tasaIvaDefaultBps,
+      aplicaRetencionPersonaMoralDefault,
+      ...(tasaRetencionIsrDefaultBps !== undefined
+        ? { tasaRetencionIsrDefaultBps }
+        : {}),
+      ...(tasaRetencionIvaSobreIvaDefaultBps !== undefined
+        ? { tasaRetencionIvaSobreIvaDefaultBps }
+        : {}),
+      ...(tasaIsrFijaBps !== undefined ? { tasaIsrFijaBps } : {}),
+      deduccionesAutorizadasCents: deduccionesMensualesCents,
+      ivaAcreditableCents: ivaAcreditableMensualCents,
+      ...(tablaResico !== undefined ? { tablaResico } : {}),
+      ...(tablaProgresiva !== undefined ? { tablaProgresiva } : {}),
+    });
+
+  const ingresoBrutoBaselineMensualCents =
+    analisisVolatilidad.ingresoBasePonderadoCents;
+  const ingresoBrutoConservadorMensualCents =
+    analisisVolatilidad.recomendacionColchon.ingresoConservadorMensualCents;
+  const ingresoPicoUnaSigmaCents = sumCents([
+    ingresoBrutoBaselineMensualCents,
+    analisisVolatilidad.desviacionEstandarCents,
+  ]);
+
+  const provisionBaselineMensual = estimarMensual(
+    ingresoBrutoBaselineMensualCents,
+  );
+  const provisionConservadoraMensual = estimarMensual(
+    ingresoBrutoConservadorMensualCents,
+  );
+  const provisionPicoUnaSigma = estimarMensual(ingresoPicoUnaSigmaCents);
+
+  const ingresoNetoBaselineMensualCents =
+    provisionBaselineMensual.ingresoNetoDisponibleCents;
+  const ingresoNetoConservadorMensualCents =
+    provisionConservadoraMensual.ingresoNetoDisponibleCents;
+
+  const provisionFiscalBaselineMensualCents =
+    provisionBaselineMensual.provisionTotalPorPagarCents;
+  const provisionFiscalConservadoraMensualCents =
+    provisionConservadoraMensual.provisionTotalPorPagarCents;
+
+  const impactoFiscalPicoUnaSigmaCents = Math.max(
+    0,
+    provisionPicoUnaSigma.isrCausadoCents -
+      provisionBaselineMensual.isrCausadoCents,
+  );
+  const deltaBaseGravablePico = Math.max(
+    0,
+    provisionPicoUnaSigma.baseGravableIsrCents -
+      provisionBaselineMensual.baseGravableIsrCents,
+  );
+  const extraIsrLinealBaseline =
+    deltaBaseGravablePico === 0 ||
+    provisionBaselineMensual.tasaEfectivaIsrBps === 0
+      ? 0
+      : dividirHalfUp(
+          BigInt(deltaBaseGravablePico) *
+            BigInt(provisionBaselineMensual.tasaEfectivaIsrBps),
+          BPS_CIEN_PORCIENTO,
+        );
+  const sobrecostoEscalonVolatilidadCents = Math.max(
+    0,
+    impactoFiscalPicoUnaSigmaCents - extraIsrLinealBaseline,
+  );
+
+  const colchonFiscalRecomendadoCents = sumCents([
+    provisionFiscalBaselineMensualCents,
+    sobrecostoEscalonVolatilidadCents,
+  ]);
+  const brechaColchonFiscalCents = Math.max(
+    0,
+    colchonFiscalRecomendadoCents - reservaFiscalActualCents,
+  );
+
+  const excedenteBrutoSinImpuestosCents = Math.max(
+    0,
+    provisionBaselineMensual.flujoEfectivoRecibidoCents -
+      gastoEsencialMensualCents,
+  );
+  const excedenteNetoPostImpuestosCents = Math.max(
+    0,
+    ingresoNetoBaselineMensualCents - gastoEsencialMensualCents,
+  );
+  const sobreestimacionExcedenteSinImpuestosCents = Math.max(
+    0,
+    excedenteBrutoSinImpuestosCents - excedenteNetoPostImpuestosCents,
+  );
+  const deficitBaselinePostImpuestosCents = Math.max(
+    0,
+    gastoEsencialMensualCents - ingresoNetoBaselineMensualCents,
+  );
+  const excedenteConservadorPostImpuestosCents = Math.max(
+    0,
+    ingresoNetoConservadorMensualCents - gastoEsencialMensualCents,
+  );
+
+  const aporteSuavizadorOriginalVolatilidadCents =
+    analisisVolatilidad.recomendacionColchon.aporteSuavizadorMensualCents;
+  const aporteSuavizadorViablePostImpuestosCents = Math.min(
+    excedenteNetoPostImpuestosCents,
+    aporteSuavizadorOriginalVolatilidadCents,
+  );
+  const excedenteLibreFinalCents =
+    excedenteNetoPostImpuestosCents - aporteSuavizadorViablePostImpuestosCents;
+
+  const montoSugeridoMetasCents =
+    excedenteLibreFinalCents === 0 || porcentajeExcedenteLibreAMetasBps === 0
+      ? 0
+      : dividirHalfUp(
+          BigInt(excedenteLibreFinalCents) *
+            BigInt(porcentajeExcedenteLibreAMetasBps),
+          BPS_CIEN_PORCIENTO,
+        );
+  const montoSugeridoLiquidezLibreCents =
+    excedenteLibreFinalCents - montoSugeridoMetasCents;
+
+  const presupuestoMensualSeguroPostImpuestosCents = Math.min(
+    ingresoNetoConservadorMensualCents,
+    Math.max(
+      0,
+      ingresoNetoBaselineMensualCents - aporteSuavizadorViablePostImpuestosCents,
+    ),
+  );
+
+  const coberturaEsencialConservadoraPostImpuestosBps =
+    gastoEsencialMensualCents === 0
+      ? 10_000
+      : dividirHalfUp(
+          BigInt(ingresoNetoConservadorMensualCents) * BPS_CIEN_PORCIENTO,
+          BigInt(gastoEsencialMensualCents),
+        );
+  const alertaRiesgoSustentoPostImpuestos =
+    gastoEsencialMensualCents > 0 &&
+    ingresoNetoConservadorMensualCents < gastoEsencialMensualCents;
+
+  return {
+    analisisVolatilidad,
+    provisionBaselineMensual,
+    provisionConservadoraMensual,
+    provisionPicoUnaSigma,
+    ingresoBrutoBaselineMensualCents,
+    ingresoNetoBaselineMensualCents,
+    ingresoBrutoConservadorMensualCents,
+    ingresoNetoConservadorMensualCents,
+    provisionFiscalBaselineMensualCents,
+    provisionFiscalConservadoraMensualCents,
+    impactoFiscalPicoUnaSigmaCents,
+    sobrecostoEscalonVolatilidadCents,
+    colchonFiscalRecomendadoCents,
+    reservaFiscalActualCents,
+    brechaColchonFiscalCents,
+    gastoEsencialMensualCents,
+    excedenteBrutoSinImpuestosCents,
+    excedenteNetoPostImpuestosCents,
+    sobreestimacionExcedenteSinImpuestosCents,
+    deficitBaselinePostImpuestosCents,
+    excedenteConservadorPostImpuestosCents,
+    aporteSuavizadorOriginalVolatilidadCents,
+    aporteSuavizadorViablePostImpuestosCents,
+    excedenteLibreFinalCents,
+    montoSugeridoMetasCents,
+    montoSugeridoLiquidezLibreCents,
+    presupuestoMensualSeguroPostImpuestosCents,
+    coberturaEsencialConservadoraPostImpuestosBps,
+    alertaRiesgoSustentoPostImpuestos,
+  };
+}
+
 /**
  * Fachada cohesiva del motor de provisión fiscal y reserva de ingresos.
  */
@@ -1120,4 +2400,7 @@ export const TaxProvisionEngine = {
   desglosarIngreso: desglosarIngresoConIva,
   calcularIsr: calcularIsrPorRegimen,
   estimar: estimarProvisionFiscal,
+  asignarSubcuentas: asignarReservaFiscalMultiDeposito,
+  conciliarTrimestre: conciliarAjusteTrimestralFiscal,
+  integrarConVolatilidad: integrarProvisionFiscalConVolatilidad,
 } as const;
