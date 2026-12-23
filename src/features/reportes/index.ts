@@ -38,6 +38,23 @@ export type {
   PuntoCurvaPoderAdquisitivo,
   ResultadoVelocidadAhorro,
 } from './purchasingPowerCurve';
+export {
+  SpendingAnomalyEngine,
+  SpendingAnomalyError,
+  calcularEstadisticaRobusta,
+  calcularPuntajeZModificado,
+  detectarAnomaliasGasto,
+} from './spendingAnomalyEngine';
+export type {
+  AnomaliaCategoria,
+  ClasificacionAnomalia,
+  EstadisticaRobusta,
+  GastoAnomaliaInput,
+  NivelAlertaAnomalias,
+  ParametrosDeteccionAnomalias,
+  ReporteAnomaliasGasto,
+  TransaccionAtipica,
+} from './spendingAnomalyEngine';
 export { proyectarPatrimonioAnual } from './annualProjectionEngine';
 export type {
   EstadoFinalDeudaProyeccion,
