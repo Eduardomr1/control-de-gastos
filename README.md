@@ -259,6 +259,16 @@ Compara el gasto del mes contra una ventana móvil de meses previos (`mesesBase`
 
 → [`src/features/reportes/spendingAnomalyEngine.ts`](./src/features/reportes/spendingAnomalyEngine.ts) · [`src/features/reportes/spendingAnomalyEngine.test.ts`](./src/features/reportes/spendingAnomalyEngine.test.ts)
 
+### 16. Motor de Gastos Compartidos y Liquidación de Grupos (`SplitExpenseEngine`)
+
+Motor puro para dividir cuentas grupales (viajes, renta, cenas) y minimizar transferencias de liquidación sin deriva de centavos (`assertCents`, `sumCents`, `splitCents`, `allocateCents` con método de Hamilton):
+
+- **Cuatro modos de reparto exacto (`dividirGastoCompartido`):** `equitativo`, `porcentaje_bps` (suma estricta `10_000` bps), `pesos` y `montos_exactos`, con soporte para cuentas pagadas por múltiples pagadores simultáneamente (`pagadores`) garantizando siempre `Σ correspondeCents === montoTotalCents` y `Σ saldoNetoCents === 0`.
+- **Consolidación multi-gasto y liquidaciones parciales (`calcularSaldosGrupo`):** agrega consumos, pagos y transferencias parciales ya liquidadas entre participantes sin perder ni inventar centavos.
+- **Simplificación de deudas (`simplificarDeudasGrupo`, `auditarGrupoGastosCompartidos`):** cancela ciclos de deuda (`A → B → C → A` en `0` pagos) y empareja de forma determinista el mayor acreedor con el mayor deudor en a lo sumo `N − 1` transferencias exactas.
+
+→ [`src/features/gastos/splitExpenseEngine.ts`](./src/features/gastos/splitExpenseEngine.ts) · [`src/features/gastos/splitExpenseEngine.test.ts`](./src/features/gastos/splitExpenseEngine.test.ts)
+
 ---
 
 ## Cómo funciona la sincronización
