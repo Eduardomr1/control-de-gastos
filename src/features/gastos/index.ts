@@ -38,4 +38,23 @@ export {
   updateExpense as actualizarGasto,
   fetchExpenses as obtenerGastos,
 } from './api';
+export {
+  BPS_TOTAL,
+  dividirGastoCompartido,
+  calcularSaldosGrupo,
+  simplificarDeudasGrupo,
+  auditarGrupoGastosCompartidos,
+} from './splitExpenseEngine';
+export type {
+  ModoDivisionGasto,
+  AportePagador,
+  ParticipanteDivision,
+  GastoCompartidoInput,
+  CuotaParticipanteGasto,
+  ResultadoDivisionGasto,
+  LiquidacionPrevia,
+  SaldoParticipanteGrupo,
+  TransferenciaLiquidacion,
+  ReporteLiquidacionGrupo,
+} from './splitExpenseEngine';
 
